@@ -24,6 +24,7 @@ import os from 'node:os'
 import { execFile } from 'node:child_process'
 import forge from 'node-forge'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { resolveDataRoot } from './dataRoot'
 
 interface RelayInfo {
   url: string
@@ -746,13 +747,167 @@ export function registerCameraIpc(): void {
         thumbCache.set(file, '')
         return null
       }
-      const dataUrl = img.resize({ width: 64, quality: 'good' }).toDataURL()
+      const dataUrl = img.resize({ width: 160, quality: 'good' }).toDataURL()
       thumbCache.set(file, dataUrl)
       return dataUrl
     } catch {
       thumbCache.set(file, '')
       return null
     }
+  })
+
+  /** 档案传输：列出保存目录里的文件（选目录后展示，供勾选做 OCR 文字攫取） */
+  ipcMain.handle('phone:list-dir', (_e, dir?: string) => {
+    const target = dir || getPhoneSaveDir()
+    try {
+      const entries = fs.readdirSync(target, { withFileTypes: true })
+      const files = entries
+        .filter((en) => en.isFile())
+        .map((en) => {
+          const full = path.join(target, en.name)
+          try {
+            const st = fs.statSync(full)
+            return { file: full, name: en.name, size: st.size, at: st.mtimeMs }
+          } catch {
+            return null
+          }
+        })
+        .filter((f): f is { file: string; name: string; size: number; at: number } => !!f)
+        .sort((a, b) => b.at - a.at)
+      return { ok: true, dir: target, files }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  /** 档案传输：把文字攫取结果写成 JSON 文件。
+   *  payload.book 存在时直接写入课程库 <dataRoot>/Books/content/<book>.json
+   *  （用户已在 img-library/openEDU/Books/data.json 定义好章节，contentLink 对应这个文件名）；
+   *  否则写到所选目录（payload.dir）。 */
+  ipcMain.handle(
+    'phone:save-json',
+    (_e, payload: { dir?: string; json: string; filename?: string; book?: string }) => {
+      if (!payload?.json) return { ok: false, error: 'empty json' }
+      try {
+        const safeName = payload.filename && /^[\w\u4e00-\u9fa5.-]+\.json$/i.test(payload.filename)
+          ? payload.filename
+          : `ocr-${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}.json`
+        let target: string
+        let inLibrary = false
+        if (payload.book && /^[\w\u4e00-\u9fa5-]+$/.test(payload.book)) {
+          const root = resolveDataRoot()
+          target = path.join(root, 'Books', 'content')
+          fs.mkdirSync(target, { recursive: true })
+          inLibrary = true
+        } else {
+          target = payload.dir || getPhoneSaveDir()
+        }
+        const file = path.join(target, safeName)
+        fs.writeFileSync(file, payload.json, 'utf-8')
+        return { ok: true, file, inLibrary }
+      } catch (err) {
+        return { ok: false, error: String(err) }
+      }
+    },
+  )
+
+  /** 课程库 Books 文件路径（data.json / content/<link>.json），校验防止路径越界 */
+  function bookFilePath(kind: 'data' | 'content', link?: string): string {
+    const root = resolveDataRoot()
+    const base = path.join(root, 'Books')
+    if (kind === 'data') return path.join(base, 'data.json')
+    const safeLink = String(link || '')
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/\.json$/i, '')
+    if (!safeLink || !/^[\w\u4e00-\u9fa5.-]+$/.test(safeLink)) throw new Error('bad link')
+    return path.join(base, 'content', `${safeLink}.json`)
+  }
+
+  /** 读取课程库文件：data.json（书目录）或 content/<link>.json（书内容），供右侧编辑 */
+  ipcMain.handle('phone:read-book-file', (_e, kind: 'data' | 'content', link?: string) => {
+    try {
+      const file = bookFilePath(kind, link)
+      if (!fs.existsSync(file)) return { ok: false, error: 'not found' }
+      return { ok: true, json: fs.readFileSync(file, 'utf-8'), file }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  /** 写回课程库文件：data.json / content/<link>.json（在编辑框里改完直接落盘） */
+  ipcMain.handle(
+    'phone:write-book-file',
+    (_e, kind: 'data' | 'content', link: string | undefined, json: string) => {
+      try {
+        if (!json) return { ok: false, error: 'empty json' }
+        const file = bookFilePath(kind, link)
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.writeFileSync(file, json, 'utf-8')
+        return { ok: true, file }
+      } catch (err) {
+        return { ok: false, error: String(err) }
+      }
+    },
+  )
+
+  /** 档案传输：课程库信息（<dataRoot>/Books + data.json 里定义好的 chapters，供保存时选择） */
+  ipcMain.handle('phone:check-library', () => {
+    try {
+      const root = resolveDataRoot()
+      const books = path.join(root, 'Books')
+      const hasDir = fs.existsSync(books)
+      let chapters: { name?: string; en?: string; icon?: string; contentLink?: string }[] = []
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(books, 'data.json'), 'utf-8')) as {
+          books?: unknown
+          chapters?: unknown
+        }
+        // Books 课程实际用的 key 是 books（chapters 是早期设计，兼容保留）
+        const list = Array.isArray(raw?.books) ? raw.books : Array.isArray(raw?.chapters) ? raw.chapters : []
+        chapters = list as typeof chapters
+      } catch { /* data.json 还没定义，书列表为空 */ }
+      return {
+        ok: hasDir,
+        root,
+        dir: path.join(books, 'content'),
+        chapters: chapters.filter((c) => c?.contentLink),
+      }
+    } catch {
+      return { ok: false, root: '', dir: '', chapters: [] }
+    }
+  })
+
+  /** 免费在线翻译（Google gtx 端点，无需密钥）：把 OCR 中文翻成英文填 content.en。
+   *  网络不通时返回 ok:false，渲染进程保留空 en，不影响主流程。 */
+  ipcMain.handle('phone:translate', async (_e, text: string) => {
+    if (typeof text !== 'string' || !text.trim()) return { ok: true, text: '' }
+    try {
+      const url =
+        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=en&dt=t&q=' +
+        encodeURIComponent(text)
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 8000)
+      let resp: Response
+      try {
+        resp = await fetch(url, { signal: ctrl.signal })
+      } finally {
+        clearTimeout(timer)
+      }
+      if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` }
+      const data = (await resp.json()) as unknown
+      const parts = Array.isArray(data) && Array.isArray(data[0]) ? (data[0] as unknown[]) : []
+      const out = parts
+        .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+        .join('')
+      return { ok: true, text: out }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  /** 在资源管理器里高亮显示保存的 JSON 文件 */
+  ipcMain.handle('phone:show-file', (_e, file: string) => {
+    if (typeof file === 'string' && file) shell.showItemInFolder(file)
   })
 
   ipcMain.handle('camera:attach', (e) => {

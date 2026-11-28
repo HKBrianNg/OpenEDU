@@ -1,11 +1,15 @@
 // desktop/src/pages/admin/PhoneAdmin/components/PhoneFilesPanel.tsx
 //
-// 手机发来的文件列表（原「📁 档案传输」Tab 的实质内容）：
-// 指定保存目录、收到文件列表（缩略图/预览/打开所在文件夹）。
-// 连接指引与连接状态在相机面板的「连接」Tab，这里不再重复。
+// 档案传输面板（PhoneAdmin「📁 档案传输」Tab）：
+//   左侧 —— 保存目录里的文件列表（手机发来的文件也在这里），勾选若干图片做文字攫取
+//   右侧 —— 课程库编辑器：
+//     📚 书下拉框 —— 显示 img-library/openEDU/Books/data.json 里定义的书（chapters）
+//     Tab「content JSON」 —— 所选书 contentLink 对应的 JSON（可编辑），OCR 提取结果也先进这里
+//     Tab「data.json」 —— 直接编辑书目录并保存
+// OCR 走主进程 tesseract（camera:ocr-win），翻译走免费在线端点（phone:translate）。
 
 import { useEffect, useRef, useState } from 'react';
-import { App, Button, Modal, Space, Table, Typography } from 'antd';
+import { App, Button, Modal, Select, Space, Table, Tabs, Typography } from 'antd';
 import { useLocale } from '../../../../store/LocaleContext';
 
 const { Text } = Typography;
@@ -32,6 +36,31 @@ type PreviewResult = {
   error?: string;
 };
 
+type OcrResult = { ok: boolean; text?: string; error?: string; ms?: number };
+
+/** Books data.json 的 chapters 条目 */
+type LibraryChapter = { name?: string; en?: string; icon?: string; contentLink?: string };
+
+/** Books content 条目：title 留空，content.zh 放清洗后的中文、content.en 放自动翻译 */
+type BookItem = {
+  title: { zh: string; en: string };
+  content: { zh: string; en: string };
+};
+
+const IMAGE_RE = /\.(png|jpe?g|webp|bmp)$/i;
+
+/** 清洗 OCR 中文：去换行（含字面 \n）、去英文数字和半角杂符号，拼成一整段 */
+function cleanZh(s: string): string {
+  return s
+    .replace(/\\n|\\r|[\r\n]+/g, '')
+    .replace(/[A-Za-z0-9]/g, '')
+    .replace(/[&_|<>{}\[\]~`"'/\\,;:!?()]/g, '')
+    .replace(/\s+/g, '')
+    .replace(/。{2,}/g, '。')
+    .replace(/，{2,}/g, '，')
+    .trim();
+}
+
 function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -41,33 +70,78 @@ function fmtSize(n: number): string {
 
 export default function PhoneFilesPanel() {
   const { t } = useLocale();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
 
-  const [saveDir, setSaveDir] = useState('');
-  const [rows, setRows] = useState<PhoneFileEntry[]>([]);
-  const [preview, setPreview] = useState<{ entry: PhoneFileEntry; result: PreviewResult } | null>(null);
-  /** 缩略图缓存：file → dataUrl（'' 表示非图片或取不到，占位图标） */
+  const [dirPath, setDirPath] = useState('');
+  const [dirFiles, setDirFiles] = useState<PhoneFileEntry[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  /** OCR 语言档位（与相机面板一致） */
+  const [ocrLang, setOcrLang] = useState('chi_sim+eng');
+  const [extracting, setExtracting] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  /** 右侧编辑缓冲：content JSON（所选书的内容 / OCR 草稿）与 data.json（书目录） */
+  const [contentJson, setContentJson] = useState('');
+  const [dataJson, setDataJson] = useState('');
+  const [contentDirty, setContentDirty] = useState(false);
+  const [dataDirty, setDataDirty] = useState(false);
+  const [jsonFile, setJsonFile] = useState('');
+  /** 右侧当前视图：content JSON / data.json */
+  const [copyTab, setCopyTab] = useState<'content' | 'data'>('content');
+  /** 放大编辑（全屏大框） */
+  const [zoomOpen, setZoomOpen] = useState(false);
+
+  /** 课程库（img-library/openEDU/Books） */
+  const [libraryDir, setLibraryDir] = useState('');
+  const [chapters, setChapters] = useState<LibraryChapter[]>([]);
+  /** 当前选中的书（contentLink，即 content JSON 的读写目标） */
+  const [currentBook, setCurrentBook] = useState('');
+
+  /** 缩略图缓存：file → dataUrl（'' 表示非图片，占位图标） */
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const thumbRequested = useRef<Set<string>>(new Set());
 
-  const isImageName = (name: string) => /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
+  /** 目录名做书名 / 导出文件名（如 D:\photos\Lesson-2 → Lesson-2） */
+  const dirBase = (dirPath.split(/[\\/]/).filter(Boolean).pop() || 'ocr').replace(/[\\/:*?"<>|]/g, '');
 
-  const loadState = async () => {
-    const s = (await window.ipcRenderer.invoke('phone:get-state')) as PhoneState | null;
-    if (s) {
-      setSaveDir(s.saveDir);
-      setRows(s.recent);
+  const loadDir = async (dir?: string) => {
+    const r = (await window.ipcRenderer.invoke('phone:list-dir', dir)) as
+      | { ok: boolean; dir?: string; files?: PhoneFileEntry[]; error?: string }
+      | null;
+    if (r?.ok && r.dir) {
+      setDirPath(r.dir);
+      setDirFiles(r.files || []);
+    } else if (r?.error) {
+      message.error(r.error);
     }
   };
 
+  /** 初始：读保存目录 + 检查课程库 + 读 data.json */
   useEffect(() => {
-    void loadState();
+    (async () => {
+      const s = (await window.ipcRenderer.invoke('phone:get-state')) as PhoneState | null;
+      if (s?.saveDir) await loadDir(s.saveDir);
+      const lib = (await window.ipcRenderer.invoke('phone:check-library')) as
+        | { ok: boolean; dir?: string; chapters?: LibraryChapter[] }
+        | null;
+      if (lib?.ok && lib.dir) {
+        setLibraryDir(lib.dir);
+        setChapters((lib.chapters || []).filter((c) => c.contentLink));
+        const d = (await window.ipcRenderer.invoke('phone:read-book-file', 'data')) as
+          | { ok: boolean; json?: string }
+          | null;
+        if (d?.ok) setDataJson(d.json || '');
+      }
+    })();
   }, []);
 
+  /** 手机新发来的文件实时插进列表顶部（同一个目录） */
   useEffect(() => {
     const ipc = window.ipcRenderer;
     const onFile = (_e: unknown, entry: PhoneFileEntry) => {
-      setRows((r) => [entry, ...r].slice(0, 100));
+      setDirFiles((list) => {
+        if (list.some((f) => f.file === entry.file)) return list;
+        return [entry, ...list];
+      });
       message.success(`${t('Phone.received')}: ${entry.name}`);
     };
     ipc.on('camera:phone-file', onFile);
@@ -80,8 +154,8 @@ export default function PhoneFilesPanel() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      for (const r of rows) {
-        if (!isImageName(r.name) || thumbRequested.current.has(r.file)) continue;
+      for (const r of dirFiles) {
+        if (!IMAGE_RE.test(r.name) || thumbRequested.current.has(r.file)) continue;
         thumbRequested.current.add(r.file);
         const d = (await window.ipcRenderer.invoke('phone:get-thumb', r.file)) as string | null;
         if (!alive) return;
@@ -91,7 +165,7 @@ export default function PhoneFilesPanel() {
     return () => {
       alive = false;
     };
-  }, [rows]);
+  }, [dirFiles]);
 
   const pickDir = async () => {
     const r = (await window.ipcRenderer.invoke('phone:pick-dir')) as {
@@ -101,170 +175,464 @@ export default function PhoneFilesPanel() {
       canceled?: boolean;
     } | null;
     if (r?.ok && r.dir) {
-      setSaveDir(r.dir);
+      await loadDir(r.dir);
       message.success(`${t('Phone.saveDir')}: ${r.dir}`);
     } else if (r?.error) {
       message.error(r.error);
     }
   };
 
-  const openDir = async (dir?: string) => {
-    await window.ipcRenderer.invoke('phone:open-dir', dir);
+  const openPath = async (p?: string) => {
+    await window.ipcRenderer.invoke('phone:open-dir', p);
   };
 
-  /** 列表内预览：图片/文本在模态框里看，其余格式提示用系统程序打开 */
-  const openPreview = async (entry: PhoneFileEntry) => {
-    const result = (await window.ipcRenderer.invoke('phone:preview', entry.file)) as PreviewResult | null;
-    if (!result || result.error) {
-      message.error(result?.error || t('Phone.previewFail'));
+  /** 从课程库加载所选书的 content JSON 进编辑框（contentLink 即 Books/content/ 下的文件名） */
+  const loadBookContent = async (link: string) => {
+    const r = (await window.ipcRenderer.invoke('phone:read-book-file', 'content', link)) as
+      | { ok: boolean; json?: string; error?: string }
+      | null;
+    if (r?.ok) {
+      setContentJson(r.json || '');
+      setContentDirty(false);
+      message.success(`${t('Phone.bookLoaded')}: ${link}`);
+    } else if (r?.error && r.error !== 'not found') {
+      // 真错误（路径/权限等）要显示出来，便于定位
+      message.error(r.error);
+      setContentJson('');
+      setContentDirty(false);
+    } else {
+      // 新书还没有 content 文件：编辑框清空，等 OCR 结果追加或手写
+      setContentJson('');
+      setContentDirty(false);
+    }
+  };
+
+  /** 选书：有未保存的修改时先确认，避免 OCR 草稿被覆盖 */
+  const setBook = (link: string) => {
+    const doLoad = () => {
+      setCurrentBook(link);
+      setJsonFile('');
+      void loadBookContent(link);
+    };
+    if (contentDirty && contentJson.trim()) {
+      modal.confirm({
+        title: t('Phone.loadOverwrite'),
+        content: t('Phone.loadOverwriteHint'),
+        okText: t('Phone.continueLoad'),
+        cancelText: t('Phone.cancel'),
+        onOk: doLoad,
+      });
+    } else {
+      doLoad();
+    }
+  };
+
+  /** 批量文字攫取：逐张图片 → 主进程 tesseract → 按 Books 课程结构生成（串行，避免占用过多内存） */
+  const extractText = async () => {
+    if (extracting) return;
+    const picked = dirFiles.filter((f) => selectedKeys.includes(f.file) && IMAGE_RE.test(f.name));
+    if (!picked.length) {
+      message.warning(t('Phone.noImageSelected'));
       return;
     }
-    setPreview({ entry, result });
+    setExtracting(true);
+    setProgress({ done: 0, total: picked.length });
+    const items: { file: string; name: string; text: string }[] = [];
+    try {
+      for (let i = 0; i < picked.length; i++) {
+        const f = picked[i];
+        setProgress({ done: i, total: picked.length });
+        const preview = (await window.ipcRenderer.invoke('phone:preview', f.file)) as PreviewResult | null;
+        if (!preview?.dataUrl) {
+          items.push({ file: f.file, name: f.name, text: '' });
+          continue;
+        }
+        const ocr = (await window.ipcRenderer.invoke('camera:ocr-win', preview.dataUrl, ocrLang)) as
+          | OcrResult
+          | null;
+        items.push({ file: f.file, name: f.name, text: ocr?.ok ? ocr.text || '' : '' });
+        setProgress({ done: i + 1, total: picked.length });
+      }
+
+      // 新条目：title 留空，content.zh 清洗后的中文，en 留空（英文由用户用外部工具翻译后粘贴）
+      const newItems: BookItem[] = items.map((it) => ({
+        title: { zh: '', en: '' },
+        content: { zh: cleanZh(it.text), en: '' },
+      }));
+
+      // 追加模式：OCR 结果永远 append 到现有内容后面——攫取不完美，由人把新条目挪到正确位置
+      let existing: BookItem[] = [];
+      try {
+        const parsed = JSON.parse(contentJson) as unknown;
+        if (Array.isArray(parsed)) existing = parsed as BookItem[];
+      } catch {
+        existing = [];
+      }
+      setContentJson(JSON.stringify([...existing, ...newItems], null, 2));
+      setContentDirty(true);
+      setJsonFile('');
+      message.success(`${t('Phone.extractDone')} (${picked.length})`);
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  /** 保存当前 Tab：
+   *  content JSON —— 有课程库且已选书 → 写 <dataRoot>/Books/content/<contentLink>.json；
+   *                  否则回退写当前目录（<目录名>.json）
+   *  data.json    —— 必须有课程库，写回 <dataRoot>/Books/data.json */
+  const saveCurrentTab = async () => {
+    if (copyTab === 'data') {
+      if (!libraryDir) {
+        message.warning(t('Phone.noLibrary'));
+        return;
+      }
+      const r = (await window.ipcRenderer.invoke('phone:write-book-file', 'data', '', dataJson)) as
+        | { ok: boolean; file?: string; error?: string }
+        | null;
+      if (r?.ok && r.file) {
+        setDataDirty(false);
+        setJsonFile(r.file);
+        message.success(`${t('Phone.jsonSaved')}: ${r.file}`);
+        await window.ipcRenderer.invoke('phone:show-file', r.file);
+      } else {
+        message.error(r?.error || t('Phone.saveFail'));
+      }
+      return;
+    }
+    if (!contentJson) return;
+    if (libraryDir && currentBook) {
+      const r = (await window.ipcRenderer.invoke('phone:write-book-file', 'content', currentBook, contentJson)) as
+        | { ok: boolean; file?: string; error?: string }
+        | null;
+      if (r?.ok && r.file) {
+        setContentDirty(false);
+        setJsonFile(r.file);
+        message.success(`${t('Phone.jsonSaved')}: ${r.file}`);
+        await window.ipcRenderer.invoke('phone:show-file', r.file);
+      } else {
+        message.error(r?.error || t('Phone.saveFail'));
+      }
+      return;
+    }
+    // 无课程库 / 未选书：导出到当前目录
+    const r = (await window.ipcRenderer.invoke('phone:save-json', {
+      dir: dirPath,
+      json: contentJson,
+      filename: `${dirBase || 'ocr'}.json`,
+    })) as { ok: boolean; file?: string; error?: string } | null;
+    if (r?.ok && r.file) {
+      setJsonFile(r.file);
+      message.success(`${t('Phone.jsonSaved')}: ${r.file}`);
+      await window.ipcRenderer.invoke('phone:show-file', r.file);
+    } else {
+      message.error(r?.error || t('Phone.saveFail'));
+    }
+  };
+
+  const imageCount = dirFiles.filter((f) => IMAGE_RE.test(f.name)).length;
+
+  /** 书下拉框 options：data.json 里的书 + 当前目录名不在库里时的「新书」选项 */
+  const bookOptions = [
+    ...chapters.map((c) => ({
+      value: String(c.contentLink),
+      label: `${c.name || c.contentLink}${c.en ? ` / ${c.en}` : ''}`,
+    })),
+    ...(dirBase !== 'ocr' && !chapters.some((c) => c.contentLink === `${dirBase}.json`)
+      ? [{ value: `${dirBase}.json`, label: `➕ ${t('Phone.newBook')} (${dirBase})` }]
+      : []),
+  ];
+
+  /** 保存按钮可用性：content tab 要有内容；data tab 要有课程库和内容 */
+  const saveDisabled =
+    copyTab === 'data' ? !dataJson || !libraryDir : !contentJson;
+
+  const editBoxStyle: React.CSSProperties = {
+    margin: 0,
+    width: '100%',
+    height: 'calc(100% - 30px)',
+    padding: 12,
+    overflow: 'auto',
+    fontSize: 12,
+    lineHeight: 1.55,
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-all',
+    background: '#fafafa',
+    border: 'none',
+    outline: 'none',
+    resize: 'none',
+    boxSizing: 'border-box',
+    fontFamily: 'Consolas, Menlo, monospace',
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '8px 2px', overflow: 'auto' }}>
-      {/* 保存目录 */}
-      <Space wrap size="small">
-        <Text strong>{t('Phone.saveDir')}:</Text>
-        <Text code style={{ fontSize: 12 }}>{saveDir || '…'}</Text>
-        <Button size="small" onClick={() => void pickDir()}>
-          {t('Phone.pickDir')}
-        </Button>
-        <Button size="small" onClick={() => void openDir()}>
-          {t('Phone.openDir')}
-        </Button>
-      </Space>
+    <div style={{ display: 'flex', gap: 14, padding: '8px 2px', alignItems: 'stretch', minHeight: 0 }}>
+      {/* 左侧：目录 + 文件列表 */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* 保存目录 + 操作 */}
+        <Space wrap size="small">
+          <Text strong>{t('Phone.saveDir')}:</Text>
+          <Text code style={{ fontSize: 12 }}>{dirPath || '…'}</Text>
+          <Button size="small" onClick={() => void pickDir()}>
+            {t('Phone.pickDir')}
+          </Button>
+          <Button size="small" onClick={() => void loadDir(dirPath)}>
+            {t('Phone.refresh')}
+          </Button>
+          <Button size="small" onClick={() => void openPath()}>
+            {t('Phone.openDir')}
+          </Button>
+        </Space>
 
-      {/* 收到的文件 */}
-      <Table<PhoneFileEntry>
-        size="small"
-        rowKey="file"
-        dataSource={rows}
-        pagination={{ pageSize: 20, hideOnSinglePage: true }}
-        locale={{ emptyText: t('Phone.empty') }}
-        columns={[
-          {
-            title: t('Phone.colName'),
-            dataIndex: 'name',
-            ellipsis: true,
-            render: (v: string, r) => {
-              const thumb = thumbs[r.file];
-              return (
-                <a
-                  onClick={() => void openPreview(r)}
-                  style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
-                  title={t('Phone.preview')}
-                >
-                  {thumb ? (
-                    <img
-                      src={thumb}
-                      alt=""
-                      style={{
-                        width: 44,
-                        height: 44,
-                        objectFit: 'cover',
-                        borderRadius: 4,
-                        border: '1px solid #eee',
-                        flexShrink: 0,
-                      }}
-                    />
-                  ) : (
-                    <span
-                      style={{
-                        width: 44,
-                        height: 44,
-                        background: '#f5f5f5',
-                        borderRadius: 4,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 18,
-                        flexShrink: 0,
-                      }}
-                    >
-                      📄
-                    </span>
-                  )}
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</span>
-                </a>
-              );
-            },
-          },
-          {
-            title: t('Phone.colSize'),
-            dataIndex: 'size',
-            width: 110,
-            render: (v: number) => fmtSize(v),
-          },
-          {
-            title: t('Phone.colTime'),
-            dataIndex: 'at',
-            width: 170,
-            render: (v: number) => new Date(v).toLocaleString(),
-          },
-          {
-            title: t('Phone.colAction'),
-            width: 180,
-            render: (_: unknown, r) => (
-              <Space size={4}>
-                <Button size="small" onClick={() => void openPreview(r)}>
-                  {t('Phone.preview')}
-                </Button>
-                <Button size="small" onClick={() => void openDir(r.file)}>
-                  {t('Phone.openFolder')}
-                </Button>
-              </Space>
-            ),
-          },
-        ]}
-      />
-
-      {/* 预览模态框 */}
-      <Modal
-        open={!!preview}
-        title={preview?.entry.name}
-        onCancel={() => setPreview(null)}
-        width={820}
-        footer={[
-          <Button key="sys" onClick={() => void openDir(preview?.entry.file)}>
-            {t('Phone.openWithSystem')}
-          </Button>,
-          <Button key="close" type="primary" onClick={() => setPreview(null)}>
-            {t('Phone.close')}
-          </Button>,
-        ]}
-      >
-        {preview?.result.kind === 'image' && (
-          <img
-            src={preview.result.dataUrl}
-            alt={preview.entry.name}
-            style={{ maxWidth: '100%', maxHeight: '60vh', display: 'block', margin: '0 auto' }}
+        {/* 文字攫取工具条 */}
+        <Space wrap size="small">
+          <Text strong>{t('Phone.extractTitle')}:</Text>
+          <Select
+            size="small"
+            value={ocrLang}
+            onChange={setOcrLang}
+            style={{ minWidth: 150 }}
+            disabled={extracting}
+            options={[
+              { value: 'chi_sim+eng', label: t('Phone.ocrLangSc') },
+              { value: 'chi_tra+eng', label: t('Phone.ocrLangTc') },
+              { value: 'eng', label: t('Phone.ocrLangEn') },
+            ]}
           />
-        )}
-        {preview?.result.kind === 'text' && (
-          <pre
-            style={{
-              maxHeight: '55vh',
-              overflow: 'auto',
-              fontSize: 12,
-              lineHeight: 1.6,
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-all',
-              background: '#fafafa',
-              border: '1px solid #eee',
-              borderRadius: 6,
-              padding: 12,
-            }}
+          <Button
+            size="small"
+            type="primary"
+            loading={extracting}
+            disabled={extracting || !imageCount}
+            onClick={() => void extractText()}
           >
-            {preview.result.text}
-          </pre>
-        )}
-        {preview?.result.kind === 'other' && (
-          <div style={{ padding: '24px 0', textAlign: 'center', color: '#999' }}>
-            {t('Phone.previewOther')}
+            {extracting
+              ? `${t('Phone.extractBusy')} (${progress.done}/${progress.total})`
+              : t('Phone.extract')}
+          </Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {t('Phone.dirHint')}
+          </Text>
+        </Space>
+
+        {/* 目录文件列表（勾选做攫取） */}
+        <Table<PhoneFileEntry>
+          size="small"
+          rowKey="file"
+          dataSource={dirFiles}
+          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          locale={{ emptyText: t('Phone.emptyDir') }}
+          rowSelection={{
+            selectedRowKeys: selectedKeys,
+            onChange: (keys) => setSelectedKeys(keys),
+            getCheckboxProps: (r) => ({ disabled: !IMAGE_RE.test(r.name) }),
+          }}
+          columns={[
+            {
+              title: t('Phone.colName'),
+              dataIndex: 'name',
+              ellipsis: true,
+              render: (v: string, r) => {
+                const thumb = thumbs[r.file];
+                return (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt=""
+                        style={{
+                          width: 88,
+                          height: 88,
+                          objectFit: 'cover',
+                          borderRadius: 6,
+                          border: '1px solid #eee',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : (
+                      <span
+                        style={{
+                          width: 88,
+                          height: 88,
+                          background: '#f5f5f5',
+                          borderRadius: 6,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 32,
+                          flexShrink: 0,
+                        }}
+                      >
+                        📄
+                      </span>
+                    )}
+                    <span
+                      style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer' }}
+                      onClick={() => void openPath(r.file)}
+                      title={t('Phone.openWithSystem')}
+                    >
+                      {v}
+                    </span>
+                  </span>
+                );
+              },
+            },
+            {
+              title: t('Phone.colSize'),
+              dataIndex: 'size',
+              width: 100,
+              render: (v: number) => fmtSize(v),
+            },
+            {
+              title: t('Phone.colTime'),
+              dataIndex: 'at',
+              width: 160,
+              render: (v: number) => new Date(v).toLocaleString(),
+            },
+          ]}
+        />
+      </div>
+
+      {/* 右侧：课程库编辑器 */}
+      <div
+        style={{
+          flex: '0 0 560px',
+          display: 'flex',
+          flexDirection: 'column',
+          border: '1px solid #e3e9f2',
+          borderRadius: 10,
+          background: '#fff',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            padding: '8px 12px',
+            borderBottom: '1px solid #f0f0f0',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          {/* 书下拉框：显示 data.json 里定义的书；选书后 content JSON 显示/保存该书文件 */}
+          <Select
+            size="small"
+            showSearch
+            optionFilterProp="label"
+            style={{ flex: 1, minWidth: 180 }}
+            placeholder={t('Phone.pickBook')}
+            value={currentBook || undefined}
+            onChange={(v) => setBook(String(v))}
+            options={bookOptions}
+          />
+          <Button size="small" onClick={() => setZoomOpen(true)} title={t('Phone.zoomEdit')}>
+            ⛶
+          </Button>
+          <Button size="small" type="primary" disabled={saveDisabled} onClick={() => void saveCurrentTab()}>
+            {t('Phone.saveJson')}
+          </Button>
+        </div>
+        {jsonFile && (
+          <div style={{ padding: '6px 12px', fontSize: 12, color: '#389e0d', background: '#f6ffed' }}>
+            ✅ {t('Phone.jsonSaved')}: {jsonFile}
           </div>
         )}
+        {/* 两个视图：content JSON（所选书内容 / OCR 草稿） / data.json（书目录，直接编辑） */}
+        <Tabs
+          size="small"
+          activeKey={copyTab}
+          onChange={(k) => setCopyTab(k === 'data' ? 'data' : 'content')}
+          style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+          items={[
+            {
+              key: 'content',
+              label: (
+                <span>
+                  {t('Phone.tabContent')}
+                  {currentBook && (
+                    <span style={{ color: '#999', fontSize: 11, marginLeft: 6 }}>{currentBook}</span>
+                  )}
+                  {contentDirty && <span style={{ color: '#fa8c16' }}> ●</span>}
+                </span>
+              ),
+              children: (
+                <textarea
+                  value={contentJson}
+                  onChange={(e) => {
+                    setContentJson(e.target.value);
+                    setContentDirty(true);
+                  }}
+                  placeholder={t('Phone.jsonEmpty')}
+                  spellCheck={false}
+                  style={{ ...editBoxStyle, color: contentJson ? '#333' : '#999' }}
+                />
+              ),
+            },
+            {
+              key: 'data',
+              label: (
+                <span>
+                  {t('Phone.tabData')}
+                  {dataDirty && <span style={{ color: '#fa8c16' }}> ●</span>}
+                </span>
+              ),
+              children: (
+                <textarea
+                  value={dataJson}
+                  onChange={(e) => {
+                    setDataJson(e.target.value);
+                    setDataDirty(true);
+                  }}
+                  placeholder={
+                    libraryDir ? t('Phone.dataEmpty') : t('Phone.noLibrary')
+                  }
+                  spellCheck={false}
+                  style={{ ...editBoxStyle, color: dataJson ? '#333' : '#999' }}
+                />
+              ),
+            },
+          ]}
+        />
+      </div>
+
+      {/* 放大编辑：全屏大框，改的内容与小编辑框实时同步 */}
+      <Modal
+        open={zoomOpen}
+        onCancel={() => setZoomOpen(false)}
+        footer={null}
+        width="min(1100px, 92vw)"
+        title={`${t('Phone.zoomEdit')} — ${copyTab === 'content' ? t('Phone.tabContent') : t('Phone.tabData')}`}
+      >
+        <textarea
+          value={copyTab === 'content' ? contentJson : dataJson}
+          onChange={(e) => {
+            if (copyTab === 'content') {
+              setContentJson(e.target.value);
+              setContentDirty(true);
+            } else {
+              setDataJson(e.target.value);
+              setDataDirty(true);
+            }
+          }}
+          spellCheck={false}
+          style={{
+            width: '100%',
+            height: '70vh',
+            padding: 14,
+            fontSize: 13,
+            lineHeight: 1.6,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-all',
+            background: '#fafafa',
+            border: '1px solid #e3e9f2',
+            borderRadius: 8,
+            outline: 'none',
+            resize: 'none',
+            boxSizing: 'border-box',
+            fontFamily: 'Consolas, Menlo, monospace',
+          }}
+        />
       </Modal>
     </div>
   );

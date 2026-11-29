@@ -409,11 +409,14 @@ export default function CameraPanel({ filesTab }: CameraPanelProps) {
       <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
 
         <style>{`
-          .cam-fill-tabs { flex: 1; minHeight: 0; }
-          .cam-fill-tabs .ant-tabs-content-holder { display: flex; minHeight: 0; }
-          .cam-fill-tabs .ant-tabs-content { flex: 1; minHeight: 0; }
-          .cam-fill-tabs .ant-tabs-tabpane { height: 100%; }
-          .cam-fill-tabs .ant-tabs-tabpane-active { display: flex; }
+          /* antd v6：body-holder > body > .ant-tabs-content(每个 pane 本体)，
+             没有 content-holder/tabpane 这些 v5 类名，必须按 v6 撑满高度链。 */
+          .cam-fill-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+          .cam-fill-tabs > .ant-tabs-nav { flex-shrink: 0; }
+          .cam-fill-tabs .ant-tabs-body-holder { flex: 1; min-height: 0; overflow: hidden; }
+          .cam-fill-tabs .ant-tabs-body { height: 100%; }
+          .cam-fill-tabs .ant-tabs-content { height: 100%; }
+          .cam-fill-tabs .ant-tabs-content-active { display: flex; flex-direction: column; }
         `}</style>
         <Tabs
           className="cam-fill-tabs"

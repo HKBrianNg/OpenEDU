@@ -36,6 +36,7 @@ import { ImageAdmin } from '../pages/admin/ImageAdmin';
 import { DataAdmin } from '../pages/admin/DataAdmin';
 import { VoiceAdmin } from '../pages/admin/VoiceAdmin';
 import { PhoneAdmin } from '../pages/admin/PhoneAdmin';
+import { KindergartenBooks } from '../pages/books/KindergartenBooks';
 
 // 原路由表的静态映射（path 保持原样，含前导斜杠）
 const registry: Record<string, ReactNode> = {
@@ -54,6 +55,7 @@ const registry: Record<string, ReactNode> = {
   '/games/tictactoe': <TicTacToeGame />,
   '/games/tilematching': <TileMatchingGame />,
   '/games/xiangqi': <XiangqiGame />,
+  '/books/kindergarten': <KindergartenBooks />,
   '/science/knowledge': <KnowledgeBase />,
   '/science/encyclopedia': <JuniorEncyclopedia />,
   '/english/basic300': <BasicEnglish300 />,

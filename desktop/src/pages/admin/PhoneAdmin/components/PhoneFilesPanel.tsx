@@ -38,14 +38,64 @@ type PreviewResult = {
 
 type OcrResult = { ok: boolean; text?: string; error?: string; ms?: number };
 
-/** Books data.json 的 chapters 条目 */
+/** Books data.json 的书条目（IPC 返回字段沿用 chapters，文件里实际是 books） */
 type LibraryChapter = { name?: string; en?: string; icon?: string; contentLink?: string };
 
-/** Books content 条目：title 留空，content.zh 放清洗后的中文、content.en 放自动翻译 */
+/** 条目：title 留空，content.zh 放清洗后的中文，imageLink 记录来源图片 */
 type BookItem = {
   title: { zh: string; en: string };
-  content: { zh: string; en: string };
+  content: { zh: string; en: string; imageLink?: string };
 };
+
+/** 新 content JSON：顶层对象 + chapters[].content[] */
+type BookChapter = {
+  title: { zh: string; en: string };
+  imageLink?: string;
+  description?: string;
+  descriptionEn?: string;
+  content: BookItem[];
+};
+type BookContent = {
+  title: string;
+  titleEn?: string;
+  description?: string;
+  descriptionEn?: string;
+  imageLink?: string;
+  chapters: BookChapter[];
+};
+
+/** OCR 结果追加到内容末尾：新结构进最后一个 chapter，旧数组文件仍直接追加 */
+function appendBookItems(jsonText: string, newItems: BookItem[], bookTitle: string): string {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    // 空文件或坏文件：按新结构重建
+  }
+  // 兼容尚未迁移的旧文件（顶层就是数组）
+  if (Array.isArray(parsed)) {
+    return JSON.stringify([...(parsed as BookItem[]), ...newItems], null, 2);
+  }
+  const book = (parsed && typeof parsed === 'object' ? parsed : {}) as Partial<BookContent>;
+  const chapters = Array.isArray(book.chapters) ? [...book.chapters] : [];
+  if (chapters.length) {
+    const last = chapters.length - 1;
+    chapters[last] = {
+      ...chapters[last],
+      content: [...(Array.isArray(chapters[last].content) ? chapters[last].content : []), ...newItems],
+    };
+    return JSON.stringify({ ...book, chapters }, null, 2);
+  }
+  return JSON.stringify(
+    {
+      ...book,
+      title: book.title || bookTitle,
+      chapters: [{ title: { zh: bookTitle, en: book.titleEn || '' }, content: newItems }],
+    },
+    null,
+    2,
+  );
+}
 
 const IMAGE_RE = /\.(png|jpe?g|webp|bmp)$/i;
 
@@ -254,21 +304,14 @@ export default function PhoneFilesPanel() {
         setProgress({ done: i + 1, total: picked.length });
       }
 
-      // 新条目：title 留空，content.zh 清洗后的中文，en 留空（英文由用户用外部工具翻译后粘贴）
+      // 新条目：title 留空，content.zh 清洗后的中文，imageLink 记录来源图片（英文留空待翻译）
       const newItems: BookItem[] = items.map((it) => ({
         title: { zh: '', en: '' },
-        content: { zh: cleanZh(it.text), en: '' },
+        content: { zh: cleanZh(it.text), en: '', imageLink: it.name },
       }));
 
-      // 追加模式：OCR 结果永远 append 到现有内容后面——攫取不完美，由人把新条目挪到正确位置
-      let existing: BookItem[] = [];
-      try {
-        const parsed = JSON.parse(contentJson) as unknown;
-        if (Array.isArray(parsed)) existing = parsed as BookItem[];
-      } catch {
-        existing = [];
-      }
-      setContentJson(JSON.stringify([...existing, ...newItems], null, 2));
+      // 追加模式：新结构进最后一个 chapter 的 content，旧数组文件仍直接追加
+      setContentJson(appendBookItems(contentJson, newItems, dirBase));
       setContentDirty(true);
       setJsonFile('');
       message.success(`${t('Phone.extractDone')} (${picked.length})`);
@@ -366,11 +409,32 @@ export default function PhoneFilesPanel() {
   };
 
   return (
-    <div style={{ display: 'flex', gap: 14, padding: '8px 2px', alignItems: 'stretch', minHeight: 0 }}>
-      {/* 左侧：目录 + 文件列表 */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div
+      style={{
+        display: 'flex',
+        gap: 14,
+        padding: '8px 2px',
+        alignItems: 'stretch',
+        height: '100%',
+        minHeight: 0,
+        overflow: 'hidden',
+        boxSizing: 'border-box',
+      }}
+    >
+      {/* 左侧：目录 + 文件列表（本栏自己滚动，不影响右侧 JSON 编辑区） */}
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+          overflow: 'hidden',
+        }}
+      >
         {/* 保存目录 + 操作 */}
-        <Space wrap size="small">
+        <Space wrap size="small" style={{ flexShrink: 0 }}>
           <Text strong>{t('Phone.saveDir')}:</Text>
           <Text code style={{ fontSize: 12 }}>{dirPath || '…'}</Text>
           <Button size="small" onClick={() => void pickDir()}>
@@ -385,7 +449,7 @@ export default function PhoneFilesPanel() {
         </Space>
 
         {/* 文字攫取工具条 */}
-        <Space wrap size="small">
+        <Space wrap size="small" style={{ flexShrink: 0 }}>
           <Text strong>{t('Phone.extractTitle')}:</Text>
           <Select
             size="small"
@@ -415,8 +479,10 @@ export default function PhoneFilesPanel() {
           </Text>
         </Space>
 
-        {/* 目录文件列表（勾选做攫取） */}
+        {/* 目录文件列表（勾选做攫取）：列表独立滚动 */}
         <Table<PhoneFileEntry>
+          className="custom-scroll"
+          style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
           size="small"
           rowKey="file"
           dataSource={dirFiles}
@@ -493,10 +559,12 @@ export default function PhoneFilesPanel() {
         />
       </div>
 
-      {/* 右侧：课程库编辑器 */}
+      {/* 右侧：课程库编辑器（编辑区在面板内独立滚动） */}
       <div
         style={{
           flex: '0 0 560px',
+          height: '100%',
+          minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
           border: '1px solid #e3e9f2',
@@ -541,9 +609,9 @@ export default function PhoneFilesPanel() {
         {/* 两个视图：content JSON（所选书内容 / OCR 草稿） / data.json（书目录，直接编辑） */}
         <Tabs
           size="small"
+          className="files-fill-tabs"
           activeKey={copyTab}
           onChange={(k) => setCopyTab(k === 'data' ? 'data' : 'content')}
-          style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
           items={[
             {
               key: 'content',

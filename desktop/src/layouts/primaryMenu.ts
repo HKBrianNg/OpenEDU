@@ -228,7 +228,15 @@ const menuList: MenuItem[] = [
     cardGradient: 'linear-gradient(135deg, #7b61ff, #512da8)',
     route: '/books',
     roles: ['user', 'admin'],
-    children: []
+    children: [
+      {
+        i18nPrefix: 'sub.books.kindergarten',
+        icon: '📖',
+        cardGradient: 'linear-gradient(135deg, #a18cd1, #7b61ff)',
+        route: '/books/kindergarten',
+        roles: ['user', 'admin']
+      }
+    ]
   },
   {
     i18nPrefix: 'card.admin',

@@ -93,6 +93,33 @@ body {
   background-color: #555;
 }
 
+/* ─── 手机档案面板：课程内容 JSON 编辑区在面板内独立滚动 ─── */
+/* antd v6 Tabs：body-holder > body > .ant-tabs-content(即 pane 本体)，
+   逐层撑满高度后 textarea 的 overflow:auto 才是自己的滚动条。 */
+.files-fill-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.files-fill-tabs > .ant-tabs-nav {
+  flex-shrink: 0;
+  margin-bottom: 0;
+}
+.files-fill-tabs .ant-tabs-body-holder {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.files-fill-tabs .ant-tabs-body,
+.files-fill-tabs .ant-tabs-content {
+  height: 100%;
+}
+.files-fill-tabs .ant-tabs-content-active {
+  display: flex;
+  flex-direction: column;
+}
+
 /* ─── 全局 Tab 壳：pane 撑满内容区，各 Tab 独立滚动 ─── */
 /* antd v6 Tabs DOM：-body-holder(flex:auto) > -body(relative) > -content(pane 本体)。
    v5 的 -content-holder/-tabpane 类名已不存在，必须用 v6 结构撑高度链。 */

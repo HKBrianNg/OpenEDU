@@ -62,6 +62,13 @@ const menuList: MenuItem[] = [
         cardGradient: 'linear-gradient(135deg,#62d857,#28a745)',
         route: '/sports/video',
         roles: ['user', 'admin']
+      },
+      {
+        i18nPrefix: 'sub.sports.wechat',
+        icon: '📱',
+        cardGradient: 'linear-gradient(135deg, #07c160, #06ad56)',
+        route: '/sports/wechat',
+        roles: ['user', 'admin']
       }
     ]
   },

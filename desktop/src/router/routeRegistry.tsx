@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { Home } from '../pages/home';
 import { Category } from '../pages/home/Category';
 import { SportVideo } from '../pages/sports/SportVideo';
+import { WeChatSportsVideo } from '../pages/sports/WeChatVideo';
 import { HanziWriting } from '../pages/chinese/HanziWriting';
 import { ChineseNursery } from '../pages/music/ChineseNursery';
 import { ChinesePop } from '../pages/music/ChinesePop';
@@ -45,6 +46,7 @@ const registry: Record<string, ReactNode> = {
   '/dashboard/my-calendar': <MyCalendar />,
   '/dashboard/learning-results': <LearningResults />,
   '/sports/video': <SportVideo />,
+  '/sports/wechat': <WeChatSportsVideo />,
   '/chinese/writing': <HanziWriting />,
   '/music/cn-nursery': <ChineseNursery />,
   '/music/cn-pop': <ChinesePop />,

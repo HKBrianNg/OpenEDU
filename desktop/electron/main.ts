@@ -1,5 +1,5 @@
 // desktop/electron/main.ts
-import { app, BrowserWindow, Menu, session, ipcMain } from 'electron'
+import { app, BrowserWindow, Menu, session, ipcMain, shell } from 'electron'
 import type * as Electron from 'electron'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
@@ -110,6 +110,25 @@ function createWindow() {
     }
   )
 
+  /** 播放器 iframe 加载失败（DNS/VPN/代理）→ 告诉渲染层显示具体错误 */
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      // ERR_ABORTED 是切视频/卸载时的正常取消，不当成故障
+      if (isMainFrame || errorCode === -3) return
+      let host = ''
+      try {
+        host = new URL(validatedURL).hostname
+      } catch {
+        return
+      }
+      if (!/(^|\.)youtube(?:-nocookie)?\.com$/.test(host)) return
+      const wc = mainWindow?.webContents
+      if (!wc || wc.isDestroyed()) return
+      wc.send('video:embed-failed', { errorCode, errorDescription, url: validatedURL })
+    },
+  )
+
   if (app.isPackaged) {
     mainWindow.loadFile(join(__dirname, '../dist/index.html'))
   } else {
@@ -133,6 +152,20 @@ app.whenReady().then(async () => {
     configured: configuredDataRoot(),
   }))
   ipcMain.handle('app:pick-data-root', () => pickDataRoot())
+
+  /** 系统浏览器打开外部视频链接（播放器无法内嵌/网络不可达时降级用） */
+  ipcMain.handle('app:open-external', async (_e, url: string) => {
+    try {
+      const u = new URL(String(url || ''))
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        return { ok: false, error: 'invalidProtocol' }
+      }
+      await shell.openExternal(u.toString())
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  })
 
   configureSongIpc({ localDataRoot: LOCAL_DATA_ROOT })
   registerSongIpc()

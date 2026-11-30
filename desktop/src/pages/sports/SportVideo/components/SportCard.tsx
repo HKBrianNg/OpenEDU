@@ -6,9 +6,11 @@ import { useLocale } from '../../../../store/LocaleContext';
 interface SportCardProps {
   item: SportItem;
   onClick: () => void;
+  /** 非 YouTube 链接只能在系统浏览器/微信里看，按钮文案区分一下 */
+  external?: boolean;
 }
 
-export function SportCard({ item, onClick }: SportCardProps) {
+export function SportCard({ item, onClick, external = false }: SportCardProps) {
   const { t, locale } = useLocale();
   const title = locale.startsWith('zh') ? item.chineseName : item.englishName;
   const desc = locale.startsWith('zh') ? item.description : item.descriptionEn;
@@ -63,7 +65,7 @@ export function SportCard({ item, onClick }: SportCardProps) {
           borderRadius: 999,
         }}
       >
-        {t('sportsVideo.watch')}
+        {external ? `${t('sportsVideo.openExternal')} ↗` : t('sportsVideo.watch')}
       </Button>
     </Card>
   );

@@ -1,5 +1,6 @@
 // desktop/src/pages/SportVideo/index.tsx
 
+import { useEffect, useState } from 'react';
 import { Alert, Spin, Typography, Button, Space, Segmented } from 'antd';
 import { LeftOutlined, RightOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import { useLocale } from '../../../store/LocaleContext';
@@ -7,6 +8,22 @@ import { useSportVideo } from './hooks/useSportVideo';
 import { SportCard } from './components/SportCard';
 
 const { Title, Text, Paragraph } = Typography;
+
+type EmbedFailure = {
+  errorCode: number;
+  errorDescription: string;
+  url: string;
+};
+
+/** 系统浏览器打开外链（微信视频号等无法内嵌的链接） */
+async function openExternalUrl(url: string): Promise<void> {
+  if (!url) return;
+  if (window.ipcRenderer) {
+    await window.ipcRenderer.invoke('app:open-external', url);
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
 
 export function SportVideo() {
   const { t, locale } = useLocale();
@@ -21,6 +38,26 @@ export function SportVideo() {
     setWatchItem,
     extractYoutubeId
   } = useSportVideo();
+
+  /** iframe 加载失败的具体错误（主进程 did-fail-load 转发） */
+  const [embedFailure, setEmbedFailure] = useState<EmbedFailure | null>(null);
+
+  // 换视频时清掉上一条错误，避免旧错误挂在新视频上
+  useEffect(() => {
+    setEmbedFailure(null);
+  }, [watchItem?.url]);
+
+  useEffect(() => {
+    if (!window.ipcRenderer) return;
+    const onFail = (_event: unknown, payload: EmbedFailure) => {
+      if (!payload?.url?.includes('/embed/')) return;
+      setEmbedFailure(payload);
+    };
+    window.ipcRenderer.on('video:embed-failed', onFail);
+    return () => {
+      window.ipcRenderer.off('video:embed-failed', onFail);
+    };
+  }, []);
 
   if (error) {
     return (
@@ -37,6 +74,7 @@ export function SportVideo() {
     const ytId = extractYoutubeId(watchItem.url);
     const displayTitle = locale.startsWith('zh') ? watchItem.chineseName : watchItem.englishName;
     const displayDesc = locale.startsWith('zh') ? watchItem.description : watchItem.descriptionEn;
+    const originalUrl = watchItem.url;
 
     return (
       <div style={{ height: '100%', overflowY: 'auto', padding: 20, maxWidth: 1000, margin: '0 auto' }}>
@@ -48,7 +86,7 @@ export function SportVideo() {
           {t('sportsVideo.back')}
         </Button>
         {ytId ? (
-          <div style={{ position: 'relative', aspectRatio: '16 / 9', marginBottom: 16 }}>
+          <div style={{ position: 'relative', aspectRatio: '16 / 9', marginBottom: 8 }}>
             <iframe
               title={displayTitle}
               width="100%"
@@ -60,7 +98,33 @@ export function SportVideo() {
             />
           </div>
         ) : (
-          <Alert type="warning" title={t('sportsVideo.cannotEmbed')} style={{ marginBottom: 16 }} />
+          <Alert type="warning" title={t('sportsVideo.cannotEmbed')} style={{ marginBottom: 8 }} />
+        )}
+        {embedFailure && (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t('sportsVideo.videoLoadFailed')}
+            description={
+              <div>
+                <div>{t('sportsVideo.videoLoadFailedTip')}</div>
+                <div
+                  style={{
+                    marginTop: 6,
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: '#a8071a',
+                    wordBreak: 'break-all',
+                  }}
+                >
+                  {embedFailure.errorDescription || 'ERR_UNKNOWN'} ({embedFailure.errorCode})
+                  <br />
+                  {embedFailure.url}
+                </div>
+              </div>
+            }
+          />
         )}
         <Title level={3}>{displayTitle}</Title>
         <Paragraph>{displayDesc}</Paragraph>
@@ -69,7 +133,7 @@ export function SportVideo() {
             {watchIndex + 1} / {list.length}
           </div>
         )}
-        <Space>
+        <Space wrap>
           <Button
             disabled={watchIndex <= 0}
             icon={<LeftOutlined />}
@@ -83,6 +147,13 @@ export function SportVideo() {
             onClick={() => setWatchItem(list[watchIndex + 1])}
           >
             {t('sportsVideo.next')}
+          </Button>
+          <Button
+            type="primary"
+            onClick={() => void openExternalUrl(originalUrl)}
+            style={{ borderRadius: 99 }}
+          >
+            {t('sportsVideo.openOriginal')} ↗
           </Button>
         </Space>
       </div>

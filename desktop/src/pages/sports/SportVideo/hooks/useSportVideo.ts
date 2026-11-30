@@ -1,6 +1,6 @@
 // desktop/src/pages/SportVideo/hooks/useSportVideo.ts
 import { useEffect, useState } from 'react';
-import { getCourseDataUrl, getCourseBaseUrl } from '../../../../utils/coursePath';
+import { getCourseAssetUrl, getCourseBaseUrl } from '../../../../utils/coursePath';
 import type { SportIndexData, SportCategoryData, SportItem } from '../types';
 
 function extractYoutubeId(url: string): string | null {
@@ -25,9 +25,14 @@ async function tryFetchJson(url: string): Promise<unknown> {
 }
 
 function getSportVideoChapterUrl(contentLink: string): string {
-  const baseName = contentLink.replace(/\.json$/i, '');
   const base = getCourseBaseUrl('SportsVideo');
-  const rawUrl = `${base}/${encodeURIComponent(baseName)}/${encodeURIComponent(baseName)}.json`;
+  const rel = contentLink.replace(/^\/+/, '').replace(/\.json$/i, '');
+  const parts = rel.split('/').filter(Boolean);
+  // 新结构：contentLink = "Golf/GolfYouTube.json"；旧结构 "Golf.json" → Golf/Golf.json
+  const relPath = parts.length > 1
+    ? parts.map(encodeURIComponent).join('/')
+    : `${encodeURIComponent(parts[0] || '')}/${encodeURIComponent(parts[0] || '')}`;
+  const rawUrl = `${base}/${relPath}.json`;
 
   const USE_LOCAL_DATA = import.meta.env.VITE_USE_LOCAL_DATA === 'true';
   const DATA_VERSION = import.meta.env.VITE_DATA_VERSION || '1';
@@ -36,7 +41,8 @@ function getSportVideoChapterUrl(contentLink: string): string {
   return `${rawUrl}${sep}v=${DATA_VERSION}`;
 }
 
-export function useSportVideo() {
+/** dataFile: data.json（YouTube）/ dataWeChat.json（微信视频号） */
+export function useSportVideo(dataFile = 'data.json') {
   const [indexData, setIndexData] = useState<SportIndexData | null>(null);
   const [category, setCategory] = useState<SportCategoryData | null>(null);
   const [currentChapter, setCurrentChapter] = useState<string | null>(null);
@@ -49,7 +55,9 @@ export function useSportVideo() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    const indexUrl = getCourseDataUrl('SportsVideo');
+    setIndexData(null);
+    setCurrentChapter(null);
+    const indexUrl = getCourseAssetUrl('SportsVideo', dataFile);
 
     tryFetchJson(indexUrl)
       .then((data) => {
@@ -67,7 +75,7 @@ export function useSportVideo() {
       });
 
     return () => { cancelled = true; };
-  }, []);
+  }, [dataFile]);
 
   // 加载 chapter
   useEffect(() => {

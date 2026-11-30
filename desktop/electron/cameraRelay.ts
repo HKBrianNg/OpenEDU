@@ -23,6 +23,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
 import forge from 'node-forge'
+import { findBookContent, bookAudioDir, bookImagesDir } from '../src/utils/bookPaths'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { resolveDataRoot } from './dataRoot'
 
@@ -811,7 +812,7 @@ export function registerCameraIpc(): void {
     },
   )
 
-  /** 课程库 Books 文件路径（data.json / content/<link>.json），校验防止路径越界 */
+  /** 课程库 Books 文件路径（data.json / content/<课程目录>/<link>.json），校验防止路径越界 */
   function bookFilePath(kind: 'data' | 'content', link?: string): string {
     const root = resolveDataRoot()
     const base = path.join(root, 'Books')
@@ -820,8 +821,28 @@ export function registerCameraIpc(): void {
       .replace(/^\/+|\/+$/g, '')
       .replace(/\.json$/i, '')
     if (!safeLink || !/^[\w\u4e00-\u9fa5.-]+$/.test(safeLink)) throw new Error('bad link')
-    return path.join(base, 'content', `${safeLink}.json`)
+    return findBookContent(base, safeLink).file
   }
+
+  /** 给渲染层解析 contentLink 的实际路径（新目录结构：content/<课程目录>/…） */
+  ipcMain.handle('books:resolve-content', (_e, link?: string) => {
+    try {
+      const dataRoot = resolveDataRoot()
+      const base = path.join(dataRoot, 'Books')
+      const loc = findBookContent(base, String(link || ''))
+      const imagesDir = bookImagesDir(loc)
+      const audioDir = bookAudioDir(base, loc)
+      return {
+        ok: true,
+        contentFile: loc.contentFile,
+        courseDir: loc.courseDir,
+        imagesDir: path.relative(dataRoot, imagesDir).split(path.sep).join('/'),
+        audioDir: path.relative(dataRoot, audioDir).split(path.sep).join('/'),
+      }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
 
   /** 读取课程库文件：data.json（书目录）或 content/<link>.json（书内容），供右侧编辑 */
   ipcMain.handle('phone:read-book-file', (_e, kind: 'data' | 'content', link?: string) => {

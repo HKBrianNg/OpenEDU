@@ -13,6 +13,7 @@ import path from 'node:path'
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts'
 import OpenCC from 'opencc-js'
 import { slugify } from '../../../../utils/voiceAssets'
+import { findBookContent, bookAudioDir } from '../../../../utils/bookPaths'
 
 import type {
   CloudVoice,
@@ -30,8 +31,10 @@ export function configureVoiceIpc(opts: { localDataRoot: string }) {
   LOCAL_DATA_ROOT = opts.localDataRoot
 }
 
-// ─── 与 Python tts_admin 保持一致（EnglishWord 为字库项目，后加入）───
-const ALLOWED_PROJECTS = ['EnglishShorts', 'BasicEnglish300', 'KnowledgeBase', 'EnglishWord']
+// ─── 与 Python tts_admin 保持一致（EnglishWord/Books 为后加入的项目）───
+const ALLOWED_PROJECTS = ['EnglishShorts', 'BasicEnglish300', 'KnowledgeBase', 'EnglishWord', 'Books']
+/** Books 下每本书作为一个独立项目：Books/<contentLink>，音频仍统一写 Books/audio */
+const BOOKS_PREFIX = 'Books/'
 const RATE = '-8%'
 const AUDIO_FORMAT = OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
 
@@ -71,18 +74,46 @@ interface EntryMeta {
 // audio.json 结构宽松，与 Python 写入格式保持兼容
 type AudioMeta = { chapter?: string; entries?: Record<string, Record<string, EntryMeta>> }
 
-/** 音频根目录：常规项目 <project>/audio；EnglishWord 用隐藏目录 <project>/.audio */
+/** 音频根目录：常规项目 <project>/audio；EnglishWord 用隐藏目录；Books 在课程目录/audio */
 function audioRootOf(projectDir: string, project: string): string {
-  return path.join(projectDir, project === 'EnglishWord' ? '.audio' : 'audio')
+  if (project === 'EnglishWord') return path.join(projectDir, '.audio')
+  if (project.startsWith(BOOKS_PREFIX)) {
+    const link = project.slice(BOOKS_PREFIX.length)
+    return bookAudioDir(projectDir, findBookContent(projectDir, link))
+  }
+  return path.join(projectDir, 'audio')
 }
 
-function audioMetaPath(audioRoot: string, stem: string): string {
-  return path.join(audioRoot, stem, `${stem}.audio.json`)
+/** 虚拟项目名（Books/xxx.json）仍指向真实 Books 目录 */
+function isBooksProject(name: string): boolean {
+  return name === 'Books' || name.startsWith(BOOKS_PREFIX)
 }
 
-function readAudioMeta(audioRoot: string, stem: string): AudioMeta {
+function isValidProject(name: string): boolean {
+  if (ALLOWED_PROJECTS.includes(name)) return true
+  return (
+    name.startsWith(BOOKS_PREFIX) &&
+    /^[^/\\]+\.json$/i.test(name.slice(BOOKS_PREFIX.length))
+  )
+}
+
+function projectDirOf(name: string): string {
+  return path.join(LOCAL_DATA_ROOT, isBooksProject(name) ? 'Books' : name)
+}
+
+/**
+ * meta 路径：Books 的 audioRoot 已经是课程目录/audio，直接放里面，不再建书名子目录；
+ * 其他项目仍是 <project>/audio/<stem>/<stem>.audio.json。
+ */
+function audioMetaPath(audioRoot: string, stem: string, flat = false): string {
+  return flat
+    ? path.join(audioRoot, `${stem}.audio.json`)
+    : path.join(audioRoot, stem, `${stem}.audio.json`)
+}
+
+function readAudioMeta(audioRoot: string, stem: string, flat = false): AudioMeta {
   try {
-    return JSON.parse(fs.readFileSync(audioMetaPath(audioRoot, stem), 'utf-8')) as AudioMeta
+    return JSON.parse(fs.readFileSync(audioMetaPath(audioRoot, stem, flat), 'utf-8')) as AudioMeta
   } catch {
     return {}
   }
@@ -93,8 +124,9 @@ function entryStatus(
   stem: string,
   index: number,
   part: 'title' | 'content',
+  flat = false,
 ): { zhOk: boolean; enOk: boolean; yueOk: boolean } {
-  const es = readAudioMeta(audioRoot, stem).entries?.[String(index)] || {}
+  const es = readAudioMeta(audioRoot, stem, flat).entries?.[String(index)] || {}
   if (part === 'content') {
     return {
       zhOk: !!es.zh_content_normal?.ok,
@@ -166,8 +198,27 @@ export function registerVoiceIpc() {
   ipcMain.handle('voice:projects', async (): Promise<IpcResult<VoiceProject[]>> => {
     const projects: VoiceProject[] = []
     for (const name of ALLOWED_PROJECTS) {
-      if (fs.existsSync(path.join(LOCAL_DATA_ROOT, name, 'data.json'))) {
+      const dataFile = path.join(projectDirOf(name), 'data.json')
+      if (!fs.existsSync(dataFile)) continue
+      if (name !== 'Books') {
         projects.push({ name })
+        continue
+      }
+      // Books 以书为单位：data.json 的 books[].contentLink 决定每本书的 content JSON
+      try {
+        const data = JSON.parse(fs.readFileSync(dataFile, 'utf-8')) as {
+          books?: { name?: string; en?: string; contentLink?: string }[]
+        }
+        for (const b of Array.isArray(data.books) ? data.books : []) {
+          const link = String(b?.contentLink || '')
+          if (!link) continue
+          projects.push({
+            name: `${BOOKS_PREFIX}${link}`,
+            label: `${b.name || path.basename(link, path.extname(link))}${b.en ? ` / ${b.en}` : ''}`,
+          })
+        }
+      } catch {
+        // data.json 暂时不可读时不暴露 Books 项目，不影响其他课程
       }
     }
     return { ok: true, data: projects }
@@ -200,9 +251,10 @@ export function registerVoiceIpc() {
       _e,
       projectName: string,
     ): Promise<IpcResult<{ chapters: VoiceChapter[]; entries: VoiceEntry[] }>> => {
-      if (!ALLOWED_PROJECTS.includes(projectName)) return { ok: false, error: 'invalidProject' }
-      const projectDir = path.join(LOCAL_DATA_ROOT, projectName)
+      if (!isValidProject(projectName)) return { ok: false, error: 'invalidProject' }
+      const projectDir = projectDirOf(projectName)
       const audioRoot = audioRootOf(projectDir, projectName)
+      const flatAudio = isBooksProject(projectName)
       const dataFile = path.join(projectDir, 'data.json')
       if (!fs.existsSync(dataFile)) return { ok: false, error: 'noDataJson' }
       try {
@@ -235,7 +287,13 @@ export function registerVoiceIpc() {
         // 一个条目最多拆成两行音频单元：标题读音 + 正文读音。
         // KnowledgeBase 用 content.zh/en；EnglishWord 词条用 name/en + zh_sentense/en_sentense（例句）。
         // 正文文件名 <slug>_content_{zh,en}.mp3，meta 键 {zh,en}_content_normal，与标题行共存于同一 index。
-        const pushEntry = (stem: string, index: number, chapter: string, it: Record<string, unknown>) => {
+        const pushEntry = (
+          stem: string,
+          index: number,
+          chapter: string,
+          it: Record<string, unknown>,
+          slugOverride?: string,
+        ) => {
           const title = it.title as Record<string, string> | undefined
           const content = it.content as Record<string, string> | undefined
           const titleZh = String((title?.zh ?? it.zh ?? it.name) || '').trim()
@@ -243,12 +301,12 @@ export function registerVoiceIpc() {
           const contentZh = String(content?.zh ?? it.zh_sentense ?? '').trim()
           const contentEn = String(content?.en ?? it.en_sentense ?? '').trim()
           if (!titleZh && !titleEn && !contentZh && !contentEn) return
-          let slug = slugify(titleEn) || slugify(titleZh)
+          let slug = slugOverride?.trim() || slugify(titleEn) || slugify(titleZh)
           if (!slug) slug = `${stem}_${String(index + 1).padStart(3, '0')}`
           slug = uniqueSlug(stem, slug)
 
           if (titleZh || titleEn) {
-            const st = entryStatus(audioRoot, stem, index, 'title')
+            const st = entryStatus(audioRoot, stem, index, 'title', flatAudio)
             entries.push({
               id: `${stem}_${index}`,
               stem,
@@ -264,7 +322,7 @@ export function registerVoiceIpc() {
             })
           }
           if (contentZh || contentEn) {
-            const st = entryStatus(audioRoot, stem, index, 'content')
+            const st = entryStatus(audioRoot, stem, index, 'content', flatAudio)
             entries.push({
               id: `${stem}_${index}_content`,
               stem,
@@ -283,10 +341,13 @@ export function registerVoiceIpc() {
 
         const readItems = (link: string, _chapter: string): Record<string, unknown>[] => {
           if (!link) return []
-          // 常规项目在 content/ 下；EnglishWord 的章节文件直接放在项目根目录
-          const candidates = [path.join(projectDir, 'content', link), path.join(projectDir, link)]
-          const file = candidates.find((f) => fs.existsSync(f))
-          if (!file) return []
+          // Books 的内容文件可能在 content/<课程目录>/ 下，其他项目仍在 content/ 或项目根目录
+          const file = isBooksProject(projectName)
+            ? findBookContent(projectDir, link).file
+            : [path.join(projectDir, 'content', link), path.join(projectDir, link)].find((f) =>
+                fs.existsSync(f),
+              )
+          if (!file || !fs.existsSync(file)) return []
           try {
             const items = JSON.parse(fs.readFileSync(file, 'utf-8'))
             return Array.isArray(items) ? items : [items]
@@ -295,7 +356,68 @@ export function registerVoiceIpc() {
           }
         }
 
-        if (Array.isArray(data?.chapters) && data.chapters.length > 0) {
+        if (projectName.startsWith(BOOKS_PREFIX)) {
+          // Books 的一本书：顶层目录 + chapters[].标题/说明 + chapters[].content[] 条目
+          // 新结构：{title,titleEn,description,descriptionEn,chapters:[{title,description,content:[...]}]}
+          const link = projectName.slice(BOOKS_PREFIX.length)
+          const book = (Array.isArray(data?.books) ? data.books : []).find(
+            (b: { contentLink?: string }) => String(b?.contentLink || '') === link,
+          ) as { name?: string; en?: string; contentLink?: string } | undefined
+          const stem = path.basename(link, path.extname(link))
+          const bookName = String(book?.name || stem)
+          const bookEn = String(book?.en || '')
+          chapters.push({ name: bookName, en: bookEn })
+
+          const doc = (readItems(link, bookName)[0] || {}) as Record<string, unknown>
+          let idx = 0
+          const pushDocEntry = (
+            chapter: string,
+            titleZh: string,
+            titleEn: string,
+            descZh: string,
+            descEn: string,
+          ) => {
+            pushEntry(
+              stem,
+              idx++,
+              chapter,
+              {
+                title: { zh: titleZh, en: titleEn },
+                content: { zh: descZh, en: descEn },
+              },
+              slugify(titleEn) || slugify(titleZh) || undefined,
+            )
+          }
+
+          // 书名 + 目录页文字
+          pushDocEntry(
+            bookName,
+            String(doc.title || ''),
+            String(doc.titleEn || ''),
+            String(doc.description || ''),
+            String(doc.descriptionEn || ''),
+          )
+
+          const docChapters = Array.isArray(doc.chapters)
+            ? (doc.chapters as Record<string, unknown>[])
+            : []
+          docChapters.forEach((ch, ci) => {
+            const chTitle = ch.title as Record<string, string> | undefined
+            const chZh = String(chTitle?.zh || '')
+            const chEn = String(chTitle?.en || '')
+            const chName = chZh || chEn || `Chapter ${ci + 1}`
+            chapters.push({ name: chName, en: chEn })
+            pushDocEntry(
+              chName,
+              chZh,
+              chEn,
+              String(ch.description || ''),
+              String(ch.descriptionEn || ''),
+            )
+            const items = Array.isArray(ch.content) ? (ch.content as Record<string, unknown>[]) : []
+            for (const it of items) pushEntry(stem, idx++, chName, it)
+          })
+        } else if (Array.isArray(data?.chapters) && data.chapters.length > 0) {
           for (const ch of data.chapters) {
             const name = String(ch.name || '')
             const en = String(ch.en || '')
@@ -357,7 +479,7 @@ export function registerVoiceIpc() {
         force: boolean
       },
     ): Promise<IpcResult<{ generated: number; skipped: number }>> => {
-      if (!ALLOWED_PROJECTS.includes(args?.project || '')) return { ok: false, error: 'invalidProject' }
+      if (!isValidProject(args?.project || '')) return { ok: false, error: 'invalidProject' }
       if (generating) return { ok: false, error: 'alreadyGenerating' }
       const tasks = (args.tasks || []).filter((t) => t && (t.genZh || t.genEn || t.genYue))
       if (tasks.length === 0) return { ok: false, error: 'noTasks' }
@@ -365,8 +487,9 @@ export function registerVoiceIpc() {
       generating = true
       cancelRequested = false
       const sender = e.sender
-      const projectDir = path.join(LOCAL_DATA_ROOT, args.project)
+      const projectDir = projectDirOf(args.project)
       const audioRoot = audioRootOf(projectDir, args.project)
+      const flatAudio = isBooksProject(args.project)
       let generated = 0
       let skipped = 0
       let done = 0
@@ -377,7 +500,7 @@ export function registerVoiceIpc() {
       try {
         for (const task of tasks) {
           if (cancelRequested) break
-          const meta = readAudioMeta(audioRoot, task.stem)
+          const meta = readAudioMeta(audioRoot, task.stem, flatAudio)
           meta.chapter = meta.chapter ?? task.stem
           meta.entries = meta.entries ?? {}
           const es = (meta.entries[String(task.index)] = meta.entries[String(task.index)] || {})
@@ -399,7 +522,9 @@ export function registerVoiceIpc() {
                   : lang === 'en'
                     ? 'en_normal'
                     : 'yue_normal'
-            const file = path.join(audioRoot, task.stem, `${task.slug}_${lang}.mp3`)
+            const file = flatAudio
+              ? path.join(audioRoot, `${task.slug}_${lang}.mp3`)
+              : path.join(audioRoot, task.stem, `${task.slug}_${lang}.mp3`)
             const prev = es[key] as EntryMeta | undefined
             const need = args.force || !fs.existsSync(file) || !prev?.ok
             if (!need) {
@@ -437,8 +562,12 @@ export function registerVoiceIpc() {
           if (!cancelRequested && task.genYue && task.zh) await genOne('yue')
 
           // 每条处理完立即回写 audio.json，中断也不丢已完成部分
-          fs.mkdirSync(path.dirname(audioMetaPath(audioRoot, task.stem)), { recursive: true })
-          fs.writeFileSync(audioMetaPath(audioRoot, task.stem), JSON.stringify(meta, null, 2), 'utf-8')
+          fs.mkdirSync(path.dirname(audioMetaPath(audioRoot, task.stem, flatAudio)), { recursive: true })
+          fs.writeFileSync(
+            audioMetaPath(audioRoot, task.stem, flatAudio),
+            JSON.stringify(meta, null, 2),
+            'utf-8',
+          )
 
           done += 1
         }

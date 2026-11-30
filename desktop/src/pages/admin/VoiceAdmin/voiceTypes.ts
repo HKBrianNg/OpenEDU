@@ -21,6 +21,8 @@ export interface VoiceChapter {
 
 export interface VoiceProject {
   name: string;
+  /** 下拉框显示名（Books 下的虚拟项目用它显示书名，name 仍是 IPC 用的 ID） */
+  label?: string;
 }
 
 export interface CloudVoice {

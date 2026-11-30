@@ -1,8 +1,9 @@
 // desktop/src/pages/admin/VoiceAdmin/index.tsx
 //
 // 课程语音管理。移植自 img-library/openEDU/tts_admin/main.py：
-// 选项目（EnglishShorts / BasicEnglish300 / KnowledgeBase）→ 解析章节条目
-// → 勾选中/英文 → 用微软 edge-tts 批量生成朗读 mp3（<project>/audio/<stem>/<slug>_{zh,en}.mp3）
+// 选项目（EnglishShorts / BasicEnglish300 / KnowledgeBase / EnglishWord / Books 下的书）
+// → 解析章节条目 → 勾选中/英/粤 → 用微软 edge-tts 批量生成朗读 mp3
+// （<project>/audio/<stem>/<slug>_{zh,en,yue}.mp3）
 // → 回写 audio.json 状态。试听为合成后即时播放（无需 pygame）。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -446,7 +447,7 @@ export function VoiceAdmin() {
         <Text strong>{t('Voice.project')}:</Text>
         <Select
           value={project || undefined}
-          options={projects.map((p) => ({ value: p.name, label: p.name }))}
+          options={projects.map((p) => ({ value: p.name, label: p.label || p.name }))}
           onChange={(v) => {
             setProject(v);
             void loadProject(v);

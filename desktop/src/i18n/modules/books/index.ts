@@ -13,6 +13,9 @@ export const zh = {
   'books.kindergarten.tapToRead': '点击朗读',
   'books.kindergarten.reading': '朗读中（再点停止）',
   'books.kindergarten.refresh': '更新',
+  'books.kindergarten.zhReadNormal': '中文读音：普通话',
+  'books.kindergarten.zhReadYue': '中文读音：粤语',
+  'books.kindergarten.zhReadTip': '切换中文读音（点书里的中文即按此朗读）',
 };
 
 export const zhTW = {
@@ -28,6 +31,9 @@ export const zhTW = {
   'books.kindergarten.tapToRead': '點擊朗讀',
   'books.kindergarten.reading': '朗讀中（再點停止）',
   'books.kindergarten.refresh': '更新',
+  'books.kindergarten.zhReadNormal': '中文讀音：國語',
+  'books.kindergarten.zhReadYue': '中文讀音：粵語',
+  'books.kindergarten.zhReadTip': '切換中文讀音（點書裡的中文即按此朗讀）',
 };
 
 export const en = {
@@ -43,4 +49,7 @@ export const en = {
   'books.kindergarten.tapToRead': 'Tap to read aloud',
   'books.kindergarten.reading': 'Reading (tap to stop)',
   'books.kindergarten.refresh': 'Refresh',
+  'books.kindergarten.zhReadNormal': 'Chinese reading: Mandarin',
+  'books.kindergarten.zhReadYue': 'Chinese reading: Cantonese',
+  'books.kindergarten.zhReadTip': 'Switch Chinese reading (tap Chinese text in the book to hear it)',
 };

@@ -12,6 +12,7 @@ export const zh = {
   'books.kindergarten.noContent': '这本书暂无内容',
   'books.kindergarten.tapToRead': '点击朗读',
   'books.kindergarten.reading': '朗读中（再点停止）',
+  'books.kindergarten.refresh': '更新',
 };
 
 export const zhTW = {
@@ -26,6 +27,7 @@ export const zhTW = {
   'books.kindergarten.noContent': '這本書暫無內容',
   'books.kindergarten.tapToRead': '點擊朗讀',
   'books.kindergarten.reading': '朗讀中（再點停止）',
+  'books.kindergarten.refresh': '更新',
 };
 
 export const en = {
@@ -40,4 +42,5 @@ export const en = {
   'books.kindergarten.noContent': 'This book has no content yet',
   'books.kindergarten.tapToRead': 'Tap to read aloud',
   'books.kindergarten.reading': 'Reading (tap to stop)',
+  'books.kindergarten.refresh': 'Refresh',
 };

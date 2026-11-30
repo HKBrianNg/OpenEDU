@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { Button, Card, Empty, Spin, Typography } from 'antd';
+import { Button, Card, Empty, Image, Spin, Typography } from 'antd';
 import { useLocale } from '../../../store/LocaleContext';
 import {
   speak,
@@ -57,6 +57,12 @@ function displayText(text?: string): string {
 /** 多行文本统一样式：保留换行，行首对齐 */
 const multilineStyle = { whiteSpace: 'pre-line' as const };
 
+/** 加时间戳绕开缓存，确保「更新」拿到的是磁盘上最新的 JSON */
+function withCacheBust(url: string): string {
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}t=${Date.now()}`;
+}
+
 /** chapter.imageLink 可能是逗号分隔的多张图 */
 function imageUrls(link?: string): string[] {
   if (!link) return [];
@@ -82,12 +88,12 @@ function ImageRow({
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
       {images.map(({ link, url }, i) => (
-        <img
+        <Image
           key={`${link}-${i}`}
           src={url}
           alt={link}
+          width={width}
           style={{
-            width,
             height: 'auto',
             objectFit: 'contain',
             borderRadius: 8,
@@ -201,7 +207,7 @@ export function KindergartenBooks() {
     setLoading(true);
     setError(null);
     try {
-      const data = await safeJsonFetch<BookIndex>(getCourseDataUrl(COURSE_ID));
+      const data = await safeJsonFetch<BookIndex>(withCacheBust(getCourseDataUrl(COURSE_ID)));
       setBooks(Array.isArray(data?.books) ? data.books.filter((b) => b?.contentLink) : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -225,7 +231,7 @@ export function KindergartenBooks() {
     setContentLoading(true);
     try {
       const data = await safeJsonFetch<BookContent>(
-        getCourseContentUrl(COURSE_ID, String(book.contentLink)),
+        withCacheBust(getCourseContentUrl(COURSE_ID, String(book.contentLink))),
       );
       setContent(data);
     } catch (e) {
@@ -253,9 +259,26 @@ export function KindergartenBooks() {
   if (selected) {
     return (
       <div style={{ maxWidth: 920, margin: '0 auto', padding: '8px 16px 32px' }}>
-        <Button type="link" onClick={back} style={{ paddingLeft: 0, marginBottom: 8 }}>
-          {t('books.kindergarten.back')}
-        </Button>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 8,
+          }}
+        >
+          <Button type="link" onClick={back} style={{ paddingLeft: 0 }}>
+            {t('books.kindergarten.back')}
+          </Button>
+          <Button
+            size="small"
+            loading={contentLoading}
+            onClick={() => void openBook(selected)}
+            title={t('books.kindergarten.refresh')}
+          >
+            🔄 {t('books.kindergarten.refresh')}
+          </Button>
+        </div>
 
         {contentLoading && (
           <div style={{ textAlign: 'center', padding: 80 }}>
@@ -482,7 +505,19 @@ export function KindergartenBooks() {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: 16 }}>
-      <Title level={3}>{t('books.menu.kindergarten.title')}</Title>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Title level={3} style={{ marginBottom: 0 }}>
+          {t('books.menu.kindergarten.title')}
+        </Title>
+        <Button
+          size="small"
+          loading={loading}
+          onClick={() => void loadBooks()}
+          title={t('books.kindergarten.refresh')}
+        >
+          🔄 {t('books.kindergarten.refresh')}
+        </Button>
+      </div>
       {loading && (
         <div style={{ textAlign: 'center', padding: 80 }}>
           <Spin size="large" />

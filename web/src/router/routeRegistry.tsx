@@ -3,7 +3,6 @@
 // desktop 风格的静态路由表：path → ReactNode。
 // 菜单项只有 route 字符串，页面组件在这里一次性静态挂载，没有运行时注册。
 
-import React from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLocale } from '../store/LocaleContext';

@@ -8,7 +8,7 @@ import { useLocale } from '../../../store/LocaleContext';
 
 // 【修改1】定义组件的 Props 类型，包含 onExit 回调函数
 interface CheckerGameProps {
-  onExit: () => void;
+  onExit?: () => void;
 }
 
 // 【修改2】将 Props 类型应用到组件上

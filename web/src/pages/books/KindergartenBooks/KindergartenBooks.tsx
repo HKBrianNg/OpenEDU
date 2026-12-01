@@ -586,7 +586,7 @@ export function KindergartenBooks({ onExit }: KindergartenBooksProps) {
 
   const audioUrlFor = (entry: BookVoiceEntry | undefined, lang: SpeechLang): string | undefined => {
     const gen = langToGen[lang];
-    if (!entryReady(entry, gen) || !bookPaths) return undefined;
+    if (!entry || !entryReady(entry, gen) || !bookPaths) return undefined;
     return withCacheBust(assetUrl(`${bookPaths.audioDir}/${entry.slug}_${gen}.mp3`));
   };
 

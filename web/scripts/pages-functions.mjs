@@ -64,6 +64,15 @@ fs.copyFileSync(built, path.join(out, '_worker.js'));
 fs.copyFileSync(routes, path.join(out, '_routes.json'));
 fs.rmSync(tmp, { recursive: true, force: true });
 
+// public/data 是指向 img-library 的本地 junction，vite build 会把两万多个文件拷进 dist。
+// 线上 .env.production 关闭本地数据、内容走 CDN，部署产物不需要带它；
+// Cloudflare Pages 单次部署最多 2 万个文件，留着会直接导致 deploy 失败。
+const localData = path.join(out, 'data');
+if (fs.existsSync(localData)) {
+  fs.rmSync(localData, { recursive: true, force: true });
+  console.log('✓ 已从 dist 剔除本地 data 目录（线上走 CDN）');
+}
+
 const routesJson = JSON.parse(fs.readFileSync(path.join(out, '_routes.json'), 'utf8'));
 console.log('\n✓ dist 里已就绪：');
 console.log(`  _worker.js     ${(fs.statSync(path.join(out, '_worker.js')).size / 1024).toFixed(1)} KB`);

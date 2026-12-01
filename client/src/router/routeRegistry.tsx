@@ -9,33 +9,34 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useLocale } from '../store/LocaleContext';
 import { useTabs } from '../store/TabContext';
 import { primaryMenu } from '../layouts/primaryMenu';
-import Category from '../components/Category';
-import Home from '../pages/Home';
+import Category from '../pages/home/Category';
+import Home from '../pages/home/index';
 import NotFound from '../pages/NotFound';
 
-import KindergartenBooks from '../books/KindergartenBooks/KindergartenBooks';
-import KnowledgeBase from '../books/KnowledgeBase/KnowledgeBase';
-import HanziWriting from '../books/HanziWriting/HanziWriting';
-import EnglishWord from '../books/EnglishWord/EnglishWord';
-import BasicEnglish300 from '../books/BasicEnglish300/BasicEnglish300';
-import JuniorEncyclopedia from '../books/JuniorEncyclopedia/JuniorEncyclopedia';
-import EnglishVideo from '../books/EnglishVideo/EnglishVideo';
-import EnglishShorts from '../books/EnglishShorts/EnglishShorts';
-import SportsVideo from '../books/SportsVideo/SportsVideo';
+import KindergartenBooks from '../pages/books/KindergartenBooks/KindergartenBooks';
+import KnowledgeBase from '../pages/science/KnowledgeBase/KnowledgeBase';
+import HanziWriting from '../pages/chinese/HanziWriting/HanziWriting';
+import EnglishWord from '../pages/english/EnglishWord/EnglishWord';
+import BasicEnglish300 from '../pages/english/BasicEnglish300/BasicEnglish300';
+import JuniorEncyclopedia from '../pages/science/JuniorEncyclopedia/JuniorEncyclopedia';
+import EnglishVideo from '../pages/english/EnglishVideo/EnglishVideo';
+import EnglishShorts from '../pages/english/EnglishShorts/EnglishShorts';
+import SportsVideo from '../pages/sports/SportVideo/SportsVideo';
+import WeChatVideo from '../pages/sports/WeChatVideo';
 
-import MyCalendar from '../home/mycalendar/MyCalendar';
-import LearningResults from '../home/learningresults/LearningResults';
+import MyCalendar from '../pages/dashboard/mycalendar/MyCalendar';
+import LearningResults from '../pages/dashboard/learningresults/LearningResults';
 
-import CheckerGame from '../games/checkers/CheckerGame';
-import JungleGame from '../games/jungle/JungleGame';
-import TicTacToeGame from '../games/tictactoe/TicTacToeGame';
-import TileMatchingGame from '../games/tilematching/TileMatchingGame';
-import XiangqiGame from '../games/xiangqi/XiangqiGame';
+import CheckerGame from '../pages/games/checkers/CheckerGame';
+import JungleGame from '../pages/games/jungle/JungleGame';
+import TicTacToeGame from '../pages/games/tictactoe/TicTacToeGame';
+import TileMatchingGame from '../pages/games/tilematching/TileMatchingGame';
+import XiangqiGame from '../pages/games/xiangqi/XiangqiGame';
 
-import ChineseNursery from '../music/ChineseNursery/ChineseNursery';
-import ChinesePop from '../music/ChinesePop/ChinesePop';
-import EnglishNursery from '../music/EnglishNursery/EnglishNursery';
-import EnglishPop from '../music/EnglishPop/EnglishPop';
+import ChineseNursery from '../pages/music/ChineseNursery/ChineseNursery';
+import ChinesePop from '../pages/music/ChinesePop/ChinesePop';
+import EnglishNursery from '../pages/music/EnglishNursery/EnglishNursery';
+import EnglishPop from '../pages/music/EnglishPop/EnglishPop';
 
 type FeatureProps = { onExit?: () => void };
 type FeatureComponent = ComponentType<FeatureProps>;
@@ -66,10 +67,6 @@ function FeaturePage({ component: Component, backTo, backLabelKey }: FeaturePage
     </div>
   );
 }
-
-const WeChatSportsVideo: FeatureComponent = (props) => (
-  <SportsVideo {...props} dataFile="dataWeChat.json" />
-);
 
 const registry: Record<string, ReactNode> = {
   '/': <Home />,
@@ -103,7 +100,7 @@ const registry: Record<string, ReactNode> = {
     <FeaturePage component={SportsVideo} backTo="/sports" backLabelKey="nav.backToSports" />
   ),
   '/sports/wechat': (
-    <FeaturePage component={WeChatSportsVideo} backTo="/sports" backLabelKey="nav.backToSports" />
+    <FeaturePage component={WeChatVideo} backTo="/sports" backLabelKey="nav.backToSports" />
   ),
 
   // chinese

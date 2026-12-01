@@ -6,7 +6,7 @@ import { useTheme } from './ThemeContext';
 import { useLocale } from './LocaleContext';
 import { usePreferences } from './hooks/usePreferences';
 import { storage, STORAGE_KEYS } from '../utils/storage';
-import { migrateGuestEvents } from '../home/mycalendar/api';
+import { migrateGuestEvents } from '../pages/dashboard/mycalendar/api';
 
 interface User {
   id: string;

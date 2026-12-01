@@ -16,9 +16,9 @@ import { ThemeProvider, useTheme } from './store/ThemeContext';
 import { TabProvider } from './store/TabContext';
 import { TabShell } from './layouts/TabShell';
 
-const Login = lazy(() => import('./pages/Login.tsx'));
-const Register = lazy(() => import('./pages/Register.tsx'));
-const VerifyEmail = lazy(() => import('./pages/VerifyEmail.tsx'));
+const Login = lazy(() => import('./pages/home/Login.tsx'));
+const Register = lazy(() => import('./pages/home/Register.tsx'));
+const VerifyEmail = lazy(() => import('./pages/home/VerifyEmail.tsx'));
 const Preferences = lazy(() => import('./pages/Preferences.tsx'));
 
 // 全局页面加载占位

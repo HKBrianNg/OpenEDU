@@ -1,3 +1,4 @@
+import './KindergartenBooks';
 import './KnowledgeBase';
 import './HanziWriting';
 import './EnglishWord';

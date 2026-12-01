@@ -10,6 +10,7 @@ import { Card, Typography, Collapse, Spin, Modal } from 'antd';
 import { getCourseBaseUrl, getCourseDataUrl } from '../../utils/coursePath';
 import { safeJsonFetch } from '../../utils/safeFetch';
 import { applyVoiceSettings } from '../../utils/speech';
+import { toHkText } from '../../utils/cantoneseText';
 import { useLocale } from '../../store/LocaleContext';
 import { useAuth } from '../../store/AuthContext';
 import { useProgress } from '../EnglishWord/hooks/useProgress';
@@ -155,12 +156,12 @@ class AudioPreloader {
 
 const audioPreloader = new AudioPreloader();
 
-function buildAudioUrls(chapter: RuntimeChapter, item: LessonItem, lang: 'zh' | 'en'): string[] {
+function buildAudioUrls(chapter: RuntimeChapter, item: LessonItem, lang: 'zh' | 'en' | 'yue'): string[] {
   const enText = item.title?.en?.trim() || item.en || '';
   if (!enText) return [];
   const name = enToImageName(enText);
   if (!name) return [];
-  const suffix = lang === 'zh' ? 'zh' : 'en';
+  const suffix = lang;
   const base = getCourseBaseUrl(COURSE_ID);
   return [`${base}/content/audio/chapter-${chapter.chapterNum}/${name}_${suffix}.mp3`];
 }
@@ -193,6 +194,8 @@ const BasicEnglish300: React.FC<BasicEnglish300Props> = () => {
   const [quizOpen, setQuizOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>('all');
   const [shorts, setShorts] = useState<{ lessons: LessonItem[]; chapterName: string } | null>(null);
+  /** 中文读音：普通话 / 粤语（影响列表里点中文的朗读） */
+  const [zhReadMode, setZhReadMode] = useState<'zh' | 'yue'>('zh');
 
   const preloadedChaptersRef = useRef<Set<number>>(new Set());
 
@@ -350,27 +353,31 @@ const BasicEnglish300: React.FC<BasicEnglish300Props> = () => {
   const playAudio = (chapter: RuntimeChapter, item: LessonItem, lang: 'zh' | 'en') => {
     const enText = item.title?.en?.trim() || item.en || '';
     const zhText = item.title?.zh?.trim() || item.name || '';
+    // 中文读音按页面设置：普通话（_zh.mp3）/ 粤语（_yue.mp3，未生成回退 TTS）
+    const readYue = lang === 'zh' && zhReadMode === 'yue';
     const targetText = lang === 'zh' ? zhText : enText;
     if (!targetText) return;
 
-    const urls = buildAudioUrls(chapter, item, lang);
+    const urls = buildAudioUrls(chapter, item, readYue ? 'yue' : lang);
     for (const url of urls) {
       const inst = audioPreloader.spawn(url);
       if (inst) {
         inst.currentTime = 0;
-        inst.play().catch(() => fallbackTTS(targetText, lang));
+        inst.play().catch(() => fallbackTTS(targetText, lang, readYue));
         return;
       }
     }
     const audio = new Audio(urls[0]);
-    audio.play().catch(() => fallbackTTS(targetText, lang));
+    audio.play().catch(() => fallbackTTS(targetText, lang, readYue));
   };
 
-  const fallbackTTS = (text: string, lang: 'zh' | 'en') => {
+  const fallbackTTS = (text: string, lang: 'zh' | 'en', readYue = false) => {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    applyVoiceSettings(utterance, lang === 'zh' ? 'zh-CN' : 'en-US');
+    // 粤语 TTS 先简转繁（zh-HK 引擎按繁体读音，喂简体会读错字）
+    const finalText = lang === 'zh' && readYue ? toHkText(text) : text;
+    const utterance = new SpeechSynthesisUtterance(finalText);
+    applyVoiceSettings(utterance, lang === 'zh' ? (readYue ? 'zh-HK' : 'zh-CN') : 'en-US');
     window.speechSynthesis.speak(utterance);
   };
 
@@ -415,6 +422,7 @@ const BasicEnglish300: React.FC<BasicEnglish300Props> = () => {
         for (const item of items) {
           buildAudioUrls(target, item, 'en').forEach((u) => audioUrls.add(u));
           buildAudioUrls(target, item, 'zh').forEach((u) => audioUrls.add(u));
+          buildAudioUrls(target, item, 'yue').forEach((u) => audioUrls.add(u));
           const imgUrl = resolveImageUrl(item.lessonImage);
           if (imgUrl) imgUrls.push(imgUrl);
         }
@@ -585,6 +593,23 @@ const BasicEnglish300: React.FC<BasicEnglish300Props> = () => {
       <div style={{ textAlign: 'center', marginBottom: 24 }}>
         <Title level={2} style={{ marginBottom: 4 }}>{data.title}</Title>
         <Paragraph italic style={{ color: '#888', fontSize: 16, marginBottom: 0 }}>{data.titleEn}</Paragraph>
+        {/* 中文读音切换：普通话 / 粤语（粤语用 VoiceAdmin 生成的 _yue.mp3，未生成回退 TTS） */}
+        <button
+          onClick={() => setZhReadMode(m => (m === 'zh' ? 'yue' : 'zh'))}
+          style={{
+            marginTop: 12,
+            padding: '6px 16px',
+            fontSize: 13,
+            borderRadius: 99,
+            border: zhReadMode === 'yue' ? '1px solid #91caff' : '1px solid #d9d9d9',
+            background: zhReadMode === 'yue' ? '#e6f4ff' : '#fff',
+            color: zhReadMode === 'yue' ? '#0958d9' : '#333',
+            cursor: 'pointer',
+          }}
+          title={t('basicenglish300.zhReadTip')}
+        >
+          🎙 {zhReadMode === 'yue' ? t('basicenglish300.zhReadYue') : t('basicenglish300.zhReadNormal')}
+        </button>
       </div>
 
       {allLessons.length > 0 && (
@@ -676,13 +701,14 @@ const BasicEnglish300: React.FC<BasicEnglish300Props> = () => {
         })}
       />
 
-      <LessonLearnModal lessons={learningLessons} open={learnOpen} onClose={() => setLearnOpen(false)} />
+      <LessonLearnModal lessons={learningLessons} open={learnOpen} onClose={() => setLearnOpen(false)} zhReadMode={zhReadMode} />
       <LessonQuizModal
         lessons={allLessons.map((x) => x.lesson)}
         getLessonStatus={(item) => { const found = allLessons.find((x) => x.lesson === item); return getWordStatus(withGroup(item, found?.chapter.name ?? '')); }}
         setLessonStatus={(item, s) => { const found = allLessons.find((x) => x.lesson === item); setWordStatus(withGroup(item, found?.chapter.name ?? ''), s); }}
         open={quizOpen}
         onClose={() => setQuizOpen(false)}
+        zhReadMode={zhReadMode}
       />
 
       {/* ★ 短片弹窗 */}

@@ -6,6 +6,7 @@ import { zh as hanziWritingZh, en as hanziWritingEn } from './hanziWriting';
 import { zh as englishVideoZh, en as englishVideoEn } from './englishVideo';
 import { zh as englishShortsZh, en as englishShortsEn } from './englishshorts';
 import { zh as sportsVideoZh, en as sportsVideoEn } from './sportsVideo';
+import { zh as kindergartenZh, en as kindergartenEn } from './kindergarten';
 
 export const zh = {
   ...englishwordZh,
@@ -16,6 +17,7 @@ export const zh = {
   ...englishVideoZh,
   ...englishShortsZh,
   ...sportsVideoZh,
+  ...kindergartenZh,
 };
 
 export const en = {
@@ -27,4 +29,5 @@ export const en = {
   ...englishVideoEn,
   ...englishShortsEn,
   ...sportsVideoEn,
+  ...kindergartenEn,
 };

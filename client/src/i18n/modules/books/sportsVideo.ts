@@ -1,6 +1,8 @@
 export const zh = {
-  'sportsVideo.title': '体育短片',
-  'sportsVideo.description': '高尔夫、篮球、足球、健身四个项目的短视频',
+  'sportsVideo.title': '体育短片 (YouTube)',
+  'sportsVideo.description': 'YouTube 上高尔夫、篮球、足球、健身四个项目的短视频',
+  'sportsVideo.wechatTitle': '体育短片 (WeChat)',
+  'sportsVideo.wechatDescription': '微信视频号短片；视频号不支持站内内嵌，点击后在微信或浏览器中观看。',
   'sportsVideo.loading': '正在读取…',
   'sportsVideo.error': '读取失败：',
   'sportsVideo.watch': '观看',
@@ -11,12 +13,15 @@ export const zh = {
   'sportsVideo.channel': '频道',
   'sportsVideo.platform': '平台',
   'sportsVideo.openOriginal': '在 YouTube 上观看',
+  'sportsVideo.openWeChat': '在微信中观看',
   'sportsVideo.cannotEmbed': '这个视频没法直接内嵌播放',
 };
 
 export const en = {
-  'sportsVideo.title': 'Sports Shorts',
-  'sportsVideo.description': 'Short clips from four sports: golf, basketball, football and fitness',
+  'sportsVideo.title': 'Sports Shorts (YouTube)',
+  'sportsVideo.description': 'YouTube clips from golf, basketball, football and fitness',
+  'sportsVideo.wechatTitle': 'Sports Shorts (WeChat)',
+  'sportsVideo.wechatDescription': 'WeChat Channels clips; open them in WeChat or your browser because inline embedding is not allowed.',
   'sportsVideo.loading': 'Loading…',
   'sportsVideo.error': 'Failed to read: ',
   'sportsVideo.watch': 'Watch',
@@ -27,5 +32,6 @@ export const en = {
   'sportsVideo.channel': 'Channel',
   'sportsVideo.platform': 'Platform',
   'sportsVideo.openOriginal': 'Watch on YouTube',
+  'sportsVideo.openWeChat': 'Watch in WeChat',
   'sportsVideo.cannotEmbed': 'This video cannot be played inline',
 };

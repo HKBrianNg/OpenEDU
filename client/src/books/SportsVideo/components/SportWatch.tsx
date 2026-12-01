@@ -35,6 +35,8 @@ export default function SportWatch({
   const embed = toEmbedUrl(item.url);
   const name = isZh && item.chineseName ? item.chineseName : item.englishName;
   const desc = isZh ? item.description : item.descriptionEn || item.description;
+  const isWeChat = item.platform === 'WeChat';
+  const openLabel = isWeChat ? t('sportsVideo.openWeChat') : t('sportsVideo.openOriginal');
 
   return (
     <div>
@@ -102,6 +104,11 @@ export default function SportWatch({
           <Text strong style={{ fontSize: 15 }}>
             {t('sportsVideo.cannotEmbed')}
           </Text>
+          {isWeChat && (
+            <Text type="secondary" style={{ fontSize: 13 }}>
+              {t('sportsVideo.wechatDescription')}
+            </Text>
+          )}
           <Button
             type="primary"
             href={item.url}
@@ -109,7 +116,7 @@ export default function SportWatch({
             rel="noopener noreferrer"
             style={{ borderRadius: 99 }}
           >
-            {t('sportsVideo.openOriginal')} ↗
+            {openLabel} ↗
           </Button>
         </div>
       )}
@@ -138,7 +145,7 @@ export default function SportWatch({
           rel="noopener noreferrer"
           style={{ borderRadius: 99 }}
         >
-          {t('sportsVideo.openOriginal')} ↗
+          {openLabel} ↗
         </Button>
       </div>
     </div>

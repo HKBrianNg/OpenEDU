@@ -1,21 +1,16 @@
 // client/src/books/SportsVideo/SportsVideo.tsx
 //
-// 体育短片：按项目分章的短视频（当前四个：高尔夫、篮球、足球、健身）。
-// 项目列表由 data.json 的 chapters 决定，加减项目只改数据，不动这里。
+// 体育短片：按项目分章的短视频。
+// 数据走 coursePath（线上 CDN 或本地 public/data），支持 YouTube / WeChat 两份索引：
+//   data.json          chapters[]，contentLink 形如 "Golf/GolfYouTube.json"
+//   dataWeChat.json    chapters[]，contentLink 形如 "Golf/GolfWeChat.json"
+// 项目内容文件就在 contentLink 指向的路径，不再额外套一层目录。
 //
-// 跟 EnglishVideo 同一套路子：数据走 coursePath（线上 CDN 或本地 public/data），
-// 视频是 YouTube 外链，站内用 iframe 内嵌播放。
-// 精简掉了台词、学习、测验、生字表 —— 这里是看动作，不是学语言。
-//
-// 数据结构（public/data/SportsVideo/）：
-//   data.json                chapters[]，contentLink 形如 "Golf.json"
-//   {Sport}/{Sport}.json     项目内容 { title, titleEn, description, items: [...] }
-//
-// 注意：目录名 = contentLink 去掉 ".json"，所以实际路径是 {dir}/{contentLink}。
+// YouTube 可站内 iframe 播放；WeChat 视频号不允许内嵌，观看页会给出原站外链。
 
 import { useEffect, useState } from 'react';
 import { Alert, Spin, Typography } from 'antd';
-import { getCourseAssetUrl, getCourseDataUrl } from '../../utils/coursePath';
+import { getCourseAssetUrl } from '../../utils/coursePath';
 import { useLocale } from '../../store/LocaleContext';
 import GradeSelector from '../EnglishWord/components/GradeSelector';
 import SportCard from './components/SportCard';
@@ -26,10 +21,35 @@ const { Title, Text, Paragraph } = Typography;
 
 const COURSE_ID = 'SportsVideo';
 
-/** "Golf.json" → "Golf"（目录名就是去掉扩展名） */
-const dirOf = (contentLink: string) => contentLink.replace(/\.json$/i, '');
+interface SportsVideoProps {
+  /** 索引文件：data.json（YouTube）/ dataWeChat.json（微信视频号） */
+  dataFile?: string;
+  onExit?: () => void;
+}
 
-export default function SportsVideo() {
+/** 读到 HTML 通常是 Vite/SPA fallback，说明文件不存在；给出比 JSON.parse 更清楚的错误 */
+async function fetchJson(url: string): Promise<unknown> {
+  const res = await fetch(url);
+  const text = await res.text();
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+    throw new Error(`请求返回 HTML（数据文件不存在）：${url}`);
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+  return JSON.parse(text);
+}
+
+/** 兼容新旧 contentLink：Golf/GolfYouTube.json 直接用；旧 Golf.json → Golf/Golf.json */
+function chapterAssetUrl(contentLink: string): string {
+  const rel = contentLink.replace(/^\/+/, '').replace(/\.json$/i, '');
+  const parts = rel.split('/').filter(Boolean);
+  const relPath = parts.length > 1
+    ? parts.map(encodeURIComponent).join('/')
+    : `${encodeURIComponent(parts[0] || '')}/${encodeURIComponent(parts[0] || '')}`;
+  return getCourseAssetUrl(COURSE_ID, `${relPath}.json`);
+}
+
+export default function SportsVideo({ dataFile = 'data.json' }: SportsVideoProps) {
   const { locale, t } = useLocale();
 
   const [indexData, setIndexData] = useState<SportIndexData | null>(null);
@@ -43,13 +63,10 @@ export default function SportsVideo() {
   // 加载项目索引
   useEffect(() => {
     let cancelled = false;
-    fetch(getCourseDataUrl(COURSE_ID))
-      .then((res) => {
-        if (!res.ok) throw new Error(`Failed to load index (${res.status})`);
-        return res.json();
-      })
-      .then((data: SportIndexData) => {
+    fetchJson(getCourseAssetUrl(COURSE_ID, dataFile))
+      .then((payload) => {
         if (cancelled) return;
+        const data = payload as SportIndexData;
         setIndexData(data);
         if (data.chapters?.length > 0) {
           setCurrentChapter(data.chapters[0].contentLink);
@@ -63,25 +80,24 @@ export default function SportsVideo() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [dataFile]);
 
-  // 切换项目 → 拉该项目内容（路径 {dir}/{contentLink}）
+  // 切换项目 → 按 contentLink 指向的路径拉项目内容
   useEffect(() => {
     if (!currentChapter) return;
     let cancelled = false;
+    const url = chapterAssetUrl(currentChapter);
+    setLoading(true);
+    setError(null);
 
-    fetch(getCourseAssetUrl(COURSE_ID, `${dirOf(currentChapter)}/${currentChapter}`))
-      .then((res) => {
-        if (!res.ok) throw new Error(`Failed to load ${currentChapter} (${res.status})`);
-        return res.json();
-      })
-      .then((data: SportCategoryData) => {
+    fetchJson(url)
+      .then((payload) => {
         if (cancelled) return;
-        setCategory(data);
+        setCategory(payload as SportCategoryData);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setError(`${url} | ${err instanceof Error ? err.message : String(err)}`);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

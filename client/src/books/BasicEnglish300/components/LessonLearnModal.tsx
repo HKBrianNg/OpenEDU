@@ -9,6 +9,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { LessonItem } from '../types'
 import { useLocale } from '../../../store/LocaleContext'
 import { applyVoiceSettings } from '../../../utils/speech'
+import { toHkText } from '../../../utils/cantoneseText'
+import { getCourseBaseUrl } from '../../../utils/coursePath'
 
 interface LessonLearnModalProps {
   lessons: LessonItem[]
@@ -17,6 +19,8 @@ interface LessonLearnModalProps {
   chapterIndex?: number
   open: boolean
   onClose: () => void
+  /** 中文读音：普通话 / 粤语（跟随主页面的读音切换） */
+  zhReadMode?: 'zh' | 'yue'
 }
 
 /**
@@ -32,10 +36,12 @@ function enToAudioName(en: string): string {
     .replace(/-+/g, '-')
 }
 
-function speakTTS(text: string, lang: 'en-US' | 'zh-CN') {
+function speakTTS(text: string, lang: 'en-US' | 'zh-CN' | 'zh-HK') {
   if (!('speechSynthesis' in window) || !text) return
   window.speechSynthesis.cancel()
-  const utt = new SpeechSynthesisUtterance(text)
+  // 粤语先简转繁，否则 zh-HK 引擎会按简体字形读错字
+  const finalText = lang === 'zh-HK' ? toHkText(text) : text
+  const utt = new SpeechSynthesisUtterance(finalText)
   applyVoiceSettings(utt, lang)
   window.speechSynthesis.speak(utt)
 }
@@ -50,16 +56,19 @@ function tryPlayAudio(
   lang: 'en' | 'zh',
   chapter?: { en?: string },
   chapterIndex?: number,
+  zhReadMode: 'zh' | 'yue' = 'zh',
 ): void {
+  const readYue = lang === 'zh' && zhReadMode === 'yue'
   const targetText = lang === 'zh' ? zhText : enText
+  const ttsLang = readYue ? 'zh-HK' : lang === 'zh' ? 'zh-CN' : 'en-US'
   if (!enText) {
-    if (targetText) speakTTS(targetText, lang === 'zh' ? 'zh-CN' : 'en-US')
+    if (targetText) speakTTS(targetText, ttsLang)
     return
   }
 
   const name = enToAudioName(enText)
   if (!name) {
-    if (targetText) speakTTS(targetText, lang === 'zh' ? 'zh-CN' : 'en-US')
+    if (targetText) speakTTS(targetText, ttsLang)
     return
   }
 
@@ -69,8 +78,8 @@ function tryPlayAudio(
     .replace(/-+/g, '-')
     .replace(/^-|-$/, '') || ''
 
-  const suffix = lang === 'zh' ? 'zh' : 'en'
-  const base = '/data/BasicEnglish300'
+  const suffix = readYue ? 'yue' : lang === 'zh' ? 'zh' : 'en'
+  const base = getCourseBaseUrl('BasicEnglish300')
 
   const dirs: string[] = [
     `chapter-${chapterNum}`,
@@ -85,7 +94,7 @@ function tryPlayAudio(
     if (idx >= dirs.length) {
       // 全部失败 → 降级 TTS
       settled = true
-      if (targetText) speakTTS(targetText, lang === 'zh' ? 'zh-CN' : 'en-US')
+      if (targetText) speakTTS(targetText, ttsLang)
       return
     }
 
@@ -100,7 +109,7 @@ function tryPlayAudio(
           const audio = new Audio(url)
           audio.preload = 'auto'
           audio.play().catch(() => {
-            if (targetText) speakTTS(targetText, lang === 'zh' ? 'zh-CN' : 'en-US')
+            if (targetText) speakTTS(targetText, ttsLang)
           })
         } else {
           attemptNext(idx + 1)
@@ -114,7 +123,7 @@ function tryPlayAudio(
   attemptNext()
 }
 
-export default function LessonLearnModal({ lessons, chapter, chapterIndex, open, onClose }: LessonLearnModalProps) {
+export default function LessonLearnModal({ lessons, chapter, chapterIndex, open, onClose, zhReadMode = 'zh' }: LessonLearnModalProps) {
   const { t } = useLocale()
   const [index, setIndex] = useState(0)
   const [flipped, setFlipped] = useState(false)
@@ -140,12 +149,12 @@ export default function LessonLearnModal({ lessons, chapter, chapterIndex, open,
 
     if (flipped) {
       // 背面 → 播英文 mp3
-      tryPlayAudio(cur.en ?? '', cur.name ?? '', 'en', chapter, chapterIndex)
+      tryPlayAudio(cur.en ?? '', cur.name ?? '', 'en', chapter, chapterIndex, zhReadMode)
     } else {
-      // 正面 → 播中文 mp3
-      tryPlayAudio(cur.en ?? '', cur.name ?? '', 'zh', chapter, chapterIndex)
+      // 正面 → 播中文 mp3（按页面读音设置：普通话 / 粤语）
+      tryPlayAudio(cur.en ?? '', cur.name ?? '', 'zh', chapter, chapterIndex, zhReadMode)
     }
-  }, [index, flipped, open, lessons, chapter, chapterIndex])
+  }, [index, flipped, open, lessons, chapter, chapterIndex, zhReadMode])
 
   if (!open) return null
   if (lessons.length === 0) {

@@ -12,6 +12,8 @@ import type { LessonItem } from '../types'
 import type { WordStatus } from '../../EnglishWord/progressStorage'
 import { useLocale } from '../../../store/LocaleContext'
 import { applyVoiceSettings } from '../../../utils/speech'
+import { toHkText } from '../../../utils/cantoneseText'
+import { getCourseBaseUrl } from '../../../utils/coursePath'
 
 interface LessonQuizModalProps {
   lessons: LessonItem[]
@@ -21,6 +23,8 @@ interface LessonQuizModalProps {
   chapterIndex?: number
   open: boolean
   onClose: () => void
+  /** 中文读音：普通话 / 粤语（跟随主页面的读音切换） */
+  zhReadMode?: 'zh' | 'yue'
 }
 
 type QuizPhase = 'intro' | 'listening' | 'reading' | 'writing' | 'result'
@@ -94,7 +98,7 @@ function useSpeechWithId() {
   }, [])
 
   const speak = useCallback(
-    (text: string, lang: 'en-US' | 'zh-CN', id: string) => {
+    (text: string, lang: 'en-US' | 'zh-CN' | 'zh-HK', id: string) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return
       const synth = window.speechSynthesis
 
@@ -110,7 +114,9 @@ function useSpeechWithId() {
       if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null }
       synth.cancel()
 
-      const utt = new SpeechSynthesisUtterance(text)
+      // 粤语先简转繁，否则 zh-HK 引擎会按简体字形读错字
+      const finalText = lang === 'zh-HK' ? toHkText(text) : text
+      const utt = new SpeechSynthesisUtterance(finalText)
       applyVoiceSettings(utt, lang)
       utt.onend = () => finish(id)
       utt.onerror = () => finish(id)
@@ -147,6 +153,7 @@ export default function LessonQuizModal({
   chapterIndex,
   open,
   onClose,
+  zhReadMode = 'zh',
 }: LessonQuizModalProps) {
   const { t } = useLocale()
   const { speak, stop, speakingId } = useSpeechWithId()
@@ -192,15 +199,17 @@ export default function LessonQuizModal({
     id: string,
     onEnd?: () => void,
   ): void => {
+    const readYue = lang === 'zh' && zhReadMode === 'yue'
     const targetText = lang === 'zh' ? (current?.name ?? '') : (enText ?? '')
+    const ttsLang = readYue ? 'zh-HK' : lang === 'zh' ? 'zh-CN' : 'en-US'
     if (!enText) {
-      if (targetText) speak(targetText, lang === 'zh' ? 'zh-CN' : 'en-US', id)
+      if (targetText) speak(targetText, ttsLang, id)
       return
     }
 
     const name = enToAudioName(enText)
     if (!name) {
-      if (targetText) speak(targetText, lang === 'zh' ? 'zh-CN' : 'en-US', id)
+      if (targetText) speak(targetText, ttsLang, id)
       return
     }
 
@@ -210,8 +219,8 @@ export default function LessonQuizModal({
       .replace(/-+/g, '-')
       .replace(/^-|-$/, '') || ''
 
-    const suffix = lang === 'zh' ? 'zh' : 'en'
-    const base = '/data/BasicEnglish300'
+    const suffix = readYue ? 'yue' : lang === 'zh' ? 'zh' : 'en'
+    const base = getCourseBaseUrl('BasicEnglish300')
 
     const dirs: string[] = [
       `chapter-${chapterNum}`,
@@ -245,7 +254,7 @@ export default function LessonQuizModal({
       if (settled) return
       if (idx >= dirs.length) {
         finishAudio()
-        if (targetText) speak(targetText, lang === 'zh' ? 'zh-CN' : 'en-US', id)
+        if (targetText) speak(targetText, ttsLang, id)
         return
       }
       const url = `${base}/content/audio/${dirs[idx]}/${name}_${suffix}.mp3`
@@ -261,7 +270,7 @@ export default function LessonQuizModal({
     }
 
     attemptNext()
-  }, [chapter, chapterIndex, current?.name, speak, stop])
+  }, [chapter, chapterIndex, current?.name, speak, stop, zhReadMode])
 
   // ────────────────────────────────────────────────────────
   // 自动播放
@@ -279,12 +288,13 @@ export default function LessonQuizModal({
       : null
     if (!payload) return
 
-    const key = `${phase}:${currentIndex}:${current.en}`
+    // 读音切换也要重播当前题，否则改了普通话/粤语后这一题还是旧声音
+    const key = `${phase}:${currentIndex}:${current.en}:${zhReadMode}`
     if (autoSpokenRef.current === key) return
     autoSpokenRef.current = key
 
     tryPlayAudio(current.en ?? '', payload.lang, payload.id)
-  }, [phase, currentIndex, current, open, tryPlayAudio])
+  }, [phase, currentIndex, current, open, tryPlayAudio, zhReadMode])
 
   useEffect(() => {
     if (phase === 'writing') writingInputRef.current?.focus()

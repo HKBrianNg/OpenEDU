@@ -10,6 +10,9 @@ export const zh = {
   'knowledgebase.backToChapters': '全部主题',
   'knowledgebase.tapToRead': '点文字朗读',
   'knowledgebase.reading': '朗读中…（再点停止）',
+  'knowledgebase.zhReadNormal': '中文读音：普通话',
+  'knowledgebase.zhReadYue': '中文读音：粤语',
+  'knowledgebase.zhReadTip': '切换中文读音（详情里点中文题目、中文正文都会跟随）',
   'knowledgebase.prev': '上一个',
   'knowledgebase.next': '下一个',
 
@@ -27,6 +30,9 @@ export const en = {
   'knowledgebase.backToChapters': 'All topics',
   'knowledgebase.tapToRead': 'Tap text to read',
   'knowledgebase.reading': 'Reading… (tap to stop)',
+  'knowledgebase.zhReadNormal': 'ZH reading: Mandarin',
+  'knowledgebase.zhReadYue': 'ZH reading: Cantonese',
+  'knowledgebase.zhReadTip': 'Switch Chinese reading (applies to tapping the Chinese title and body in the detail view)',
   'knowledgebase.prev': 'Previous',
   'knowledgebase.next': 'Next',
 };

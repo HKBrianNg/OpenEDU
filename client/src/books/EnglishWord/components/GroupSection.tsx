@@ -10,19 +10,24 @@ interface GroupSectionProps {
     groupName: string
     items: WordItem[]
     prefix: string
+    /** 章节音频子目录名（contentLink 去掉 .json），预生成 mp3 路径要用 */
+    stem: string
     collapsed: boolean
     onToggle: (name: string) => void
     speakingId: string | null
-    onSpeak: (text: string, lang: string, id: string) => void
+    onSpeak: (text: string, lang: string, id: string, audioUrl?: string) => void
     progressLoaded: boolean
     getWordStatus: (item: WordItem) => WordStatus
     onToggleWordStatus: (item: WordItem) => void
+    /** 中文读音：普通话 / 粤语（页面级切换，透传给 WordCard） */
+    zhReadMode?: 'zh' | 'yue'
 }
 
 export default function GroupSection({
     groupName,
     items,
     prefix,
+    stem,
     collapsed,
     onToggle,
     speakingId,
@@ -30,6 +35,7 @@ export default function GroupSection({
     progressLoaded,
     getWordStatus,
     onToggleWordStatus,
+    zhReadMode = 'zh',
 }: GroupSectionProps) {
     const { t } = useLocale()
     const label = groupName === '__ungrouped__'
@@ -87,11 +93,13 @@ export default function GroupSection({
                             item={item}
                             prefix={`${prefix}-${groupName}`}
                             index={idx}
+                            stem={stem}
                             speakingId={speakingId}
                             onSpeak={onSpeak}
                             progressLoaded={progressLoaded}
                             status={getWordStatus(item)}
                             onToggleStatus={() => onToggleWordStatus(item)}
+                            zhReadMode={zhReadMode}
                         />
                     ))}
                 </ul>

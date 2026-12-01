@@ -10,11 +10,13 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getCourseDataUrl, getCourseContentUrl } from '../../utils/coursePath';
+import { getCourseAssetUrl, getCourseDataUrl, getCourseContentUrl } from '../../utils/coursePath';
 import { useLocale } from '../../store/LocaleContext';
 import { useAuth } from '../../store/AuthContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { speak, type SpeakHandle } from '../../utils/speech';
+import { type SpeakHandle } from '../../utils/speech';
+import { playMp3OrSpeak } from '../../utils/audioPlayback';
+import { buildEnglishWordSlugs } from '../../utils/voiceAssets';
 // 进度追踪直接复用单词书那套：pending / learning / mastered，登录后同样会同步到服务器
 import { useProgress } from '../EnglishWord/hooks/useProgress';
 import ShortQuizModal, { type QuizItem } from './components/ShortQuizModal';
@@ -31,6 +33,20 @@ const SLOW_RATE = 0.62;
 
 /** 连播时句与句之间留的间隔。不留的话两句粘在一起，听不出哪句是哪句 */
 const GAP_MS = 650;
+
+/** 预生成音频 slug 与地址：按文件顺序算，与 VoiceAdmin 生成时的去重规则一致 */
+function attachAudioUrlsToGroups(groups: ShortGroup[]) {
+  groups.forEach(g => {
+    const slugs = buildEnglishWordSlugs(g.items, g.id);
+    g.items.forEach((it, i) => {
+      if (!slugs[i]) return;
+      it.audioSlug = slugs[i];
+      it.audioUrlEn = getCourseAssetUrl(COURSE_ID, `audio/${g.id}/${slugs[i]}_en.mp3`);
+      it.audioUrlZh = getCourseAssetUrl(COURSE_ID, `audio/${g.id}/${slugs[i]}_zh.mp3`);
+      it.audioUrlYue = getCourseAssetUrl(COURSE_ID, `audio/${g.id}/${slugs[i]}_yue.mp3`);
+    });
+  });
+}
 
 interface EnglishShortsProps {
   onExit?: () => void;
@@ -64,6 +80,8 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
 
   const [showChinese, setShowChinese] = useState(true);
   const [slow, setSlow] = useState(false);
+  /** 中文读音：普通话 / 粤语（影响点卡片中文和测验读题） */
+  const [zhReadMode, setZhReadMode] = useState<'zh' | 'yue'>('zh');
   /**
    * 展开的分组 id。默认全部收起 —— 17 组一次铺开要滚很久，
    * 收起来先看清有哪些类，再挑一个点开。
@@ -100,7 +118,9 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
     .then(async (indexData: any) => {
       // 兼容旧格式（data.json.bak 那种直接带 groups + items）
       if (Array.isArray(indexData.groups) && indexData.groups[0]?.items) {
-        setData(indexData as EnglishShortsData);
+        const legacy = indexData as EnglishShortsData;
+        attachAudioUrlsToGroups(legacy.groups);
+        setData(legacy);
         return;
       }
 
@@ -144,6 +164,8 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
           }
         })
       );
+
+      attachAudioUrlsToGroups(groups);
 
       setData({
         title: indexData.title ?? '英文短句',
@@ -238,10 +260,12 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
 
   const speakOne = useCallback(
     (item: ShortItem, key: string, session: number, idx: number, total: number) => {
-      handleRef.current = speak({
+      handleRef.current = playMp3OrSpeak({
+        url: item.audioUrlEn,
         text: item.en,
         lang: 'en-US',
-        rate: slowRef.current ? SLOW_RATE : undefined,
+        // mp3 常速 1 倍；🐢 慢速用 playbackRate 减速，与 TTS 的 SLOW_RATE 一致
+        rate: slowRef.current ? SLOW_RATE : 1,
         onStart: () => {
           if (sessionRef.current !== session) return;
           setActiveKey(key);
@@ -303,13 +327,29 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
 
   /** 念单句 */
   const playItem = useCallback(
-    (item: ShortItem, key: string) => {
+    (item: ShortItem, key: string, lang: 'zh' | 'en' = 'en') => {
       stop();
       const session = sessionRef.current;
       queueRef.current = null;
-      speakOne(item, key, session, 0, 1);
+      // 点英文读英文；点中文按「中文读音」设置读普通话或粤语（mp3 优先，404 回退 TTS）
+      const readYue = lang === 'zh' && zhReadMode === 'yue';
+      handleRef.current = playMp3OrSpeak({
+        url: readYue ? item.audioUrlYue : lang === 'zh' ? item.audioUrlZh : item.audioUrlEn,
+        text: lang === 'zh' ? item.name : item.en,
+        lang: readYue ? 'zh-HK' : lang === 'zh' ? 'zh-CN' : 'en-US',
+        rate: slowRef.current ? SLOW_RATE : 1,
+        onStart: () => {
+          if (sessionRef.current !== session) return;
+          setActiveKey(key);
+        },
+        onEnd: () => {
+          if (sessionRef.current !== session) return;
+          setActiveKey(null);
+          handleRef.current = null;
+        },
+      });
     },
-    [stop, speakOne]
+    [stop, zhReadMode]
   );
 
   /** 整组连播 */
@@ -508,6 +548,14 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
               style={showChinese ? toggleOn : buttonBase}
             >
               {t('englishShorts.showChinese')}
+            </button>
+            {/* 中文读音切换：普通话 / 粤语（粤语用 VoiceAdmin 生成的 _yue.mp3，未生成回退 TTS） */}
+            <button
+              onClick={() => setZhReadMode(m => (m === 'zh' ? 'yue' : 'zh'))}
+              style={zhReadMode === 'yue' ? toggleOn : buttonBase}
+              title={t('englishShorts.zhReadTip')}
+            >
+              🎙 {zhReadMode === 'yue' ? t('englishShorts.zhReadYue') : t('englishShorts.zhReadNormal')}
             </button>
             <button onClick={() => setSlow(v => !v)} style={slow ? toggleOn : buttonBase}>
               🐢 {t('englishShorts.slow')}
@@ -766,12 +814,18 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
                         </div>
                         {showChinese && (
                           <div
+                            onClick={e => {
+                              e.stopPropagation();
+                              playItem(item, key, 'zh');
+                            }}
                             style={{
                               fontSize: isMobile ? 14 : 13,
                               color: '#888',
                               marginTop: 6,
                               lineHeight: 1.4,
+                              cursor: 'pointer',
                             }}
+                            title={t('englishShorts.clickToPlay')}
                           >
                             {item.name}
                           </div>
@@ -812,6 +866,7 @@ const EnglishShorts: React.FC<EnglishShortsProps> = () => {
           open={quizOpen}
           onClose={() => setQuizOpen(false)}
           onFinish={handleQuizFinish}
+          zhReadMode={zhReadMode}
         />
       </div>
     </div>

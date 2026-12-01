@@ -7,6 +7,7 @@ import { useLocale } from '../../store/LocaleContext'
 import { useAuth } from '../../store/AuthContext'
 import { useSpeech } from './hooks/useSpeech'
 import { useProgress } from './hooks/useProgress'
+import { buildEnglishWordSlugs } from '../../utils/voiceAssets'
 import { getGradeLabel } from './utils/labels'
 import GradeSelector from './components/GradeSelector'
 import ProgressButtons from './components/ProgressButtons'
@@ -33,6 +34,8 @@ export default function EnglishWord(_props: EnglishWordProps) {
     const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
     const [quizOpen, setQuizOpen] = useState(false)
     const [statusFilter, setStatusFilter] = useState<StatusFilterValue>('all')
+    /** 中文读音：普通话 / 粤语（影响点中文词、中文例句的朗读） */
+    const [zhReadMode, setZhReadMode] = useState<'zh' | 'yue'>('zh')
 
     // 当前章节名（用于进度 API）
     const currentChapterName = indexData?.chapters.find(
@@ -73,7 +76,15 @@ export default function EnglishWord(_props: EnglishWordProps) {
                 if (!res.ok) throw new Error(`Failed to load ${contentLink}`)
                 return res.json()
             })
-            .then((data: WordItem[]) => setWords(data))
+            .then((data: WordItem[]) => {
+                // 预生成音频 slug：按文件顺序算，与 VoiceAdmin 生成时的去重规则一致
+                const stem = contentLink.replace(/\.json$/i, '')
+                const slugs = buildEnglishWordSlugs(data, stem)
+                data.forEach((w, i) => {
+                    if (slugs[i]) w.audioSlug = slugs[i]
+                })
+                setWords(data)
+            })
             .catch(err => setError(err.message))
             .finally(() => setLoading(false))
     }
@@ -156,6 +167,9 @@ export default function EnglishWord(_props: EnglishWordProps) {
 
     const expandAll = () => setCollapsedGroups(new Set())
     const collapseAll = () => setCollapsedGroups(new Set(allGroupNames))
+
+    // 当前章节的音频子目录名（contentLink 去掉 .json），供预生成音频路径拼接
+    const chapterStem = (currentChapter || '').replace(/\.json$/i, '')
 
     // 只取 learning 状态的单词给教学组件
     const learningWords = words.filter(w => getWordStatus(w) === 'learning')
@@ -254,6 +268,19 @@ export default function EnglishWord(_props: EnglishWordProps) {
                         >
                             {t('englishword.quizButton') || '测验'}
                         </button>
+                        {/* 中文读音切换：普通话 / 粤语（粤语优先播 _yue.mp3，未生成回退 TTS） */}
+                        <button
+                            onClick={() => setZhReadMode(m => (m === 'zh' ? 'yue' : 'zh'))}
+                            style={{
+                                ...actionButtonStyle,
+                                ...(zhReadMode === 'yue'
+                                    ? { background: '#f9f0ff', borderColor: '#d3adf9', color: '#722ed1' }
+                                    : {}),
+                            }}
+                            title={t('englishword.zhReadTip')}
+                        >
+                            🎙 {zhReadMode === 'yue' ? t('englishword.zhReadYue') : t('englishword.zhReadNormal')}
+                        </button>
                     </div>
 
                     <div style={{ margin: '0 0 18px' }}>
@@ -280,11 +307,13 @@ export default function EnglishWord(_props: EnglishWordProps) {
                     prefix="group"
                     collapsed={collapsedGroups.has(groupName)}
                     onToggle={toggleGroup}
+                    stem={chapterStem}
                     speakingId={speakingId}
                     onSpeak={speak}
                     progressLoaded={progressLoaded}
                     getWordStatus={getWordStatus}
                     onToggleWordStatus={toggleWordStatus}
+                    zhReadMode={zhReadMode}
                 />
             )}
 
@@ -295,16 +324,19 @@ export default function EnglishWord(_props: EnglishWordProps) {
                     prefix="ungrouped"
                     collapsed={collapsedGroups.has('__ungrouped__')}
                     onToggle={toggleGroup}
+                    stem={chapterStem}
                     speakingId={speakingId}
                     onSpeak={speak}
                     progressLoaded={progressLoaded}
                     getWordStatus={getWordStatus}
                     onToggleWordStatus={toggleWordStatus}
+                    zhReadMode={zhReadMode}
                 />
             )}
 
             <QuizModal
                 words={words}
+                stem={chapterStem}
                 getWordStatus={getWordStatus}
                 setWordStatus={setWordStatus}
                 open={quizOpen}

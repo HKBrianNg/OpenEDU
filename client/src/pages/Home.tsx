@@ -1,12 +1,27 @@
+// client/src/pages/Home.tsx
+//
+// desktop home：首页卡片直接遍历 primaryMenu，不再依赖注册中心。
+
 import React from 'react';
-import HomeFrame from '../components/HomeFrame';
-import '../home';
+import { MenuCardGrid, type MenuCardItem } from '../components/Category';
+import { primaryMenu } from '../layouts/primaryMenu';
+import { useLocale } from '../store/LocaleContext';
 
-// import '../home' 触发注册：首页现在是「书籍 / 音乐 / 游戏 / 仪表板」四个功能入口，
-// 点了跳对应路由。日程表和学习成果已挪进头像菜单，不在首页占位。
+const Home: React.FC = () => {
+  const { t } = useLocale();
 
-const Home : React.FC = () => {
-  return <HomeFrame />;
+  const items: MenuCardItem[] = primaryMenu.map((item) => {
+    const keyPrefix = item.i18nPrefix.replace(/^card\./, 'home.card.');
+    return {
+      route: item.route,
+      icon: item.icon,
+      gradient: item.cardGradient,
+      title: t(`${keyPrefix}.title`),
+      description: t(`${keyPrefix}.desc`),
+    };
+  });
+
+  return <MenuCardGrid items={items} emptyText={t('home.empty')} />;
 };
 
 export default Home;

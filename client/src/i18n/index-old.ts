@@ -95,23 +95,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     'detail.lyric.hideZh': '隐藏中文翻译',
    
 
-    // Color Match
-    'colorMatch.title': '同色消除',
-    'colorMatch.description': '方块掉落，同色相连消除得分',
-    'colorMatch.controlPanel': '游戏控制面板',
-    'colorMatch.dropSpeed': '下落速度',
-    'colorMatch.cols': '列数',
-    'colorMatch.rows': '行数',
-    'colorMatch.score': '当前分数',
-    'colorMatch.startGame': '开始游戏',
-    'colorMatch.restart': '重新开始',
-    'colorMatch.pause': '暂停',
-    'colorMatch.resume': '继续',
-    'colorMatch.endGame': '结束游戏',
-    'colorMatch.gameOver': '游戏结束',
-    'colorMatch.finalScore': '得分',
-    'colorMatch.playAgain': '再来一局',
-
     // Tic Tac Toe
     'tictactoe.title': '井字棋',
     'tictactoe.description': '经典三连棋，两人轮流落子',
@@ -684,23 +667,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     'detail.lyric.empty': 'No lyrics available',
     'detail.lyric.showZh': 'Show Chinese Translation',
     'detail.lyric.hideZh': 'Hide Chinese Translation',
-
-    // Color Match
-    'colorMatch.title': 'Color Match',
-    'colorMatch.description': 'Drop blocks, match 3+ same colors to clear',
-    'colorMatch.controlPanel': 'Game Controls',
-    'colorMatch.dropSpeed': 'Drop Speed',
-    'colorMatch.cols': 'Columns',
-    'colorMatch.rows': 'Rows',
-    'colorMatch.score': 'Score',
-    'colorMatch.startGame': 'Start Game',
-    'colorMatch.restart': 'Restart',
-    'colorMatch.pause': 'Pause',
-    'colorMatch.resume': 'Resume',
-    'colorMatch.endGame': 'End Game',
-    'colorMatch.gameOver': 'GAME OVER',
-    'colorMatch.finalScore': 'Score',
-    'colorMatch.playAgain': 'Play Again',
 
     // Tic Tac Toe
     'tictactoe.title': 'Tic Tac Toe',

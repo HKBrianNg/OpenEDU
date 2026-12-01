@@ -8,38 +8,18 @@ import {
   Route,
   Navigate,
   useLocation,
-  useNavigate,
 } from 'react-router-dom';
 import MainLayout from './layouts/index';
 import { LocaleProvider } from './store/LocaleContext';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { ThemeProvider, useTheme } from './store/ThemeContext';
-import { SectionBackProvider } from './store/SectionBackContext';
+import { TabProvider } from './store/TabContext';
+import { TabShell } from './layouts/TabShell';
 
-// 懒加载页面统一管理
-const Home = lazy(() => import('./pages/Home.tsx'));
-const Books = lazy(() => import('./pages/Books.tsx'));
-const Science = lazy(() => import('./pages/Science.tsx'));
-const English = lazy(() => import('./pages/English.tsx'));
-const Chinese = lazy(() => import('./pages/Chinese.tsx'));
-const Sports = lazy(() => import('./pages/Sports.tsx'));
-const Music = lazy(() => import('./pages/Music.tsx'));
-const Games = lazy(() => import('./pages/Games.tsx'));
 const Login = lazy(() => import('./pages/Login.tsx'));
 const Register = lazy(() => import('./pages/Register.tsx'));
 const VerifyEmail = lazy(() => import('./pages/VerifyEmail.tsx'));
 const Preferences = lazy(() => import('./pages/Preferences.tsx'));
-const Dashboard = lazy(() => import('./pages/Dashboard.tsx'));
-const NotFound = lazy(() => import('./pages/NotFound.tsx'));
-// 「我的日程表」此前是首页一张「就地挂载」的卡片，挪进头像菜单后挂成了独立路由。
-// 注意直接引组件文件而不是它的 index —— 那个 index 是往首页注册卡片用的。
-const MyCalendarPage = lazy(() => import('./home/mycalendar/MyCalendar'));
-
-// 这个组件原本靠 onExit 从卡片返回首页，挪成路由后补一个跳回首页的 onExit
-const HomeBack = ({ page: Page }: { page: React.ComponentType<{ onExit?: () => void }> }) => {
-  const navigate = useNavigate();
-  return <Page onExit={() => navigate('/')} />;
-};
 
 // 全局页面加载占位
 const LoadingFallback = () => (
@@ -68,6 +48,16 @@ const GuestRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
+// MainLayout 里的 catch-all：先把 /dashboard 保护起来，其余交给 TabShell
+function AppRouteView() {
+  const location = useLocation();
+  const { isAuthenticated } = useAuth();
+  if (location.pathname.startsWith('/dashboard') && !isAuthenticated) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+  return <TabShell />;
+}
+
 // 内部组件：使用全局主题
 function AppContent() {
   const { theme: currentTheme } = useTheme();
@@ -94,53 +84,41 @@ function AppContent() {
           <AuthProvider>
             <LocaleProvider>
               <Suspense fallback={<LoadingFallback />}>
-                <SectionBackProvider>
+                <TabProvider>
                   <Routes>
-                  {/* 独立布局页面（无 Header）：邮箱验证 */}
-                  <Route path="/verify-email" element={<VerifyEmail />} />
+                    {/* 独立布局页面（无 Header）：邮箱验证 */}
+                    <Route path="/verify-email" element={<VerifyEmail />} />
 
-                  {/* MainLayout 包裹的页面（含 Header） */}
-                  <Route element={<MainLayout />}>
-                    <Route path="/" element={<Home />} />
-                    <Route path="/calendar" element={<HomeBack page={MyCalendarPage} />} />
-                    <Route path="/books" element={<Books />} />
-                    <Route path="/sports" element={<Sports />} />
-                    <Route path="/chinese" element={<Chinese />} />
-                    <Route path="/english" element={<English />} />
-                    <Route path="/science" element={<Science />} />
-                    <Route path="/music" element={<Music />} />
-                    <Route path="/games" element={<Games />} />
-                    <Route path="/login" element={
-                      <GuestRoute>
-                        <Login />
-                      </GuestRoute>
-                    } />
-                    <Route path="/register" element={
-                      <GuestRoute>
-                        <Register />
-                      </GuestRoute>
-                    } />
-                    
-                    {/* 偏好设置：需要登录 */}
-                    <Route path="/preferences" element={
-                      <ProtectedRoute>
-                        <Preferences />
-                      </ProtectedRoute>
-                    } />
-                    
-                    {/* Dashboard：登录即可（原本限管理员，其中的管理面板已迁到
-                        tools 桌面端；现在是「我的学习成果」等个人数据的容器） */}
-                    <Route path="/dashboard" element={
-                      <ProtectedRoute>
-                        <Dashboard />
-                      </ProtectedRoute>
-                    } />
-                  </Route>
-
-                  {/* 404兜底路由 */}
-                  <Route path="*" element={<NotFound />} />
+                    {/* 其余页面统一由静态 routeRegistry 解析；菜单来自 primaryMenu */}
+                    <Route element={<MainLayout />}>
+                      <Route
+                        path="/login"
+                        element={
+                          <GuestRoute>
+                            <Login />
+                          </GuestRoute>
+                        }
+                      />
+                      <Route
+                        path="/register"
+                        element={
+                          <GuestRoute>
+                            <Register />
+                          </GuestRoute>
+                        }
+                      />
+                      <Route
+                        path="/preferences"
+                        element={
+                          <ProtectedRoute>
+                            <Preferences />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="*" element={<AppRouteView />} />
+                    </Route>
                   </Routes>
-                </SectionBackProvider>
+                </TabProvider>
               </Suspense>
             </LocaleProvider>
           </AuthProvider>

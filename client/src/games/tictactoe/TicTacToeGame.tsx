@@ -3,7 +3,7 @@ import { useLocale } from '../../store/LocaleContext';
 
 interface Props {
   onExit?: () => void;
-  /** 由 GameFrame 传入（768px 断点），不传时按窗口宽度兜底 */
+  /** 由调用方传入（768px 断点），不传时按窗口宽度兜底 */
   isMobile?: boolean;
 }
 

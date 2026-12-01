@@ -24,7 +24,7 @@ import {
 import { slugify } from '../../utils/voiceAssets';
 
 interface KindergartenBooksProps {
-  /** ModuleFrame 传入：收起模块卡片 */
+  /** 静态路由包装层传入：返回分类页 */
   onExit?: () => void;
 }
 

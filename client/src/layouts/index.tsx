@@ -3,19 +3,17 @@
 import React, { useState } from 'react';
 import { Layout, Menu, Button, Space, Drawer, Avatar, Dropdown, App } from 'antd';
 import {
-  BookOutlined, HomeOutlined, ExperimentOutlined, TranslationOutlined, EditOutlined,
-  TrophyOutlined,
   SunOutlined, MoonOutlined, GlobalOutlined, MenuOutlined,
   UserOutlined, SettingOutlined, LogoutOutlined,
-  AudioOutlined, ControlOutlined, DashboardOutlined,
-  CalendarOutlined, LeftOutlined, ApiOutlined
+  CalendarOutlined, ApiOutlined
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useLocale } from '../store/LocaleContext';
 import { useAuth } from '../store/AuthContext';
-import { useSectionBack } from '../store/SectionBackContext';
+import { useTabs } from '../store/TabContext';
 import { useTheme } from '../store/ThemeContext';
 import BackendHealthModal from '../components/BackendHealthModal';
+import { navLabel, parentRouteOf, primaryMenu } from './primaryMenu';
 
 const { Header, Content } = Layout;
 
@@ -26,38 +24,33 @@ const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const { t, locale, setLocale } = useLocale();
   const { user, logout } = useAuth();
-  // 展开书本/音乐/游戏里的模块时，ModuleFrame 会在这里登记一个「返回上一层」
-  const { back: sectionBack } = useSectionBack();
+  // 进入书本/音乐/游戏等子功能页时，页面会在这里登记一个「返回上一层」
+  const { openTab } = useTabs();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // 后台健康检查弹窗：菜单里点「检查后台服务」时开
   const [healthOpen, setHealthOpen] = useState(false);
 
-  // 仪表板：登录即可进入。
-  // 原本限管理员（role === 'admin'），是因为里面挂的是管理控制台和用户管理；
-  // 那两块已迁到 tools 桌面端，仪表板现在是「我的学习成果」这类个人数据的容器。
-  const dashboardMenuItem = user
-    ? [{ key: '/dashboard', icon: <DashboardOutlined />, label: t('nav.dashboard') }]
-    : [];
+  // 单一菜单源：primaryMenu 与 desktop 结构一致。
+  // roles 里只有 dashboard 需要登录；其余入口 guest/user 都能看。
+  const menuItems = primaryMenu
+    .filter((item) => !item.roles || item.roles.includes(user ? 'user' : 'guest'))
+    .map((item) => ({
+      key: item.route,
+      label: (
+        <span>
+          {item.icon} {navLabel(item.i18nPrefix, t)}
+        </span>
+      ),
+    }));
 
-  // 书籍挪到最后：中文、英文、科学各自归位后，它是「待归类」的兜底入口。
-  // 未登录时 dashboardMenuItem 为空，菜单就少一项，其余顺序不变。
-  const menuItems = [
-    { key: '/', icon: <HomeOutlined />, label: t('nav.home') },
-    ...dashboardMenuItem,
-    { key: '/sports', icon: <TrophyOutlined />, label: t('nav.sports') },
-    { key: '/chinese', icon: <EditOutlined />, label: t('nav.chinese') },
-    { key: '/english', icon: <TranslationOutlined />, label: t('nav.english') },
-    { key: '/science', icon: <ExperimentOutlined />, label: t('nav.science') },
-    { key: '/music', icon: <AudioOutlined />, label: t('nav.music') },
-    { key: '/games', icon: <ControlOutlined />, label: t('nav.games') },
-    { key: '/books', icon: <BookOutlined />, label: t('nav.books') },
-  ];
+  // 进入子功能页时，顶栏仍高亮它的父级入口
+  const selectedKey = parentRouteOf(location.pathname) ?? location.pathname;
 
   // 回大厅不用单独按钮了：左上角 OpenEDU logo 点了就是回首页，意思完全一样。
   // 只有「返回上一层」（书籍/音乐/游戏）还留着按钮，因为它回去的是卡片墙不是首页。
 
   const handleMenuClick = (key: string) => {
-    navigate(key);
+    openTab(key);
     setMobileMenuOpen(false);
   };
 
@@ -203,9 +196,9 @@ const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
         <Menu
           theme={currentTheme === 'dark' ? 'dark' : 'light'}
           mode="horizontal"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[selectedKey]}
           items={menuItems}
-          onClick={({ key }) => navigate(key)}
+          onClick={({ key }) => openTab(key)}
           style={{
             flex: 1,
             minWidth: 0,
@@ -254,20 +247,6 @@ const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
             />
           </Dropdown>
 
-          {/* 返回上一层（书籍/音乐/游戏）：只有展开了模块时才出现，
-              由 ModuleFrame 通过 SectionBackContext 登记上来 */}
-          {sectionBack && (
-            <Button
-              type="text"
-              icon={<LeftOutlined />}
-              onClick={sectionBack.onBack}
-              title={sectionBack.label}
-              style={{ color: currentTheme === 'dark' ? '#fff' : '#0050b3' }}
-            >
-              <span className="header-btn-text">{sectionBack.label}</span>
-            </Button>
-          )}
-
           <Button
             type="text"
             icon={<MenuOutlined />}
@@ -287,14 +266,14 @@ const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
       >
         <Menu
           mode="vertical"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[selectedKey]}
           items={menuItems}
           onClick={({ key }) => handleMenuClick(key)}
           style={{ border: 'none' }}
         />
       </Drawer>
 
-      <Content style={{ marginTop: 56, padding: '16px' }}>
+      <Content style={{ marginTop: 56, height: 'calc(100vh - 56px)', overflow: 'hidden' }}>
         {children ? children : <Outlet />}
       </Content>
 

@@ -10,6 +10,7 @@ import { zh as musicZh, en as musicEn } from './modules/music';
 import { zh as mycalendarZh, en as mycalendarEn } from './modules/mycalendar';
 import { zh as learningResultsZh, en as learningResultsEn } from './modules/learningresults';
 import { zh as dashboardZh, en as dashboardEn } from './modules/dashboard';
+import { zh as menuZh, en as menuEn } from './modules/menu';
 
 export type { Locale } from './types';
 
@@ -25,6 +26,7 @@ export const messages: Messages = {
     ...mycalendarZh,
     ...learningResultsZh,
     ...dashboardZh,
+    ...menuZh,
   },
   en: {
     ...authEn,
@@ -36,5 +38,6 @@ export const messages: Messages = {
     ...mycalendarEn,
     ...learningResultsEn,
     ...dashboardEn,
+    ...menuEn,
   },
 };

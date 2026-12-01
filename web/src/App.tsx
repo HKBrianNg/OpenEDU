@@ -16,6 +16,34 @@ import { ThemeProvider, useTheme } from './store/ThemeContext';
 import { TabProvider } from './store/TabContext';
 import { TabShell } from './layouts/TabShell';
 
+// Web 端全局滚动条：antd reset 只重置了盒模型，没有保留桌面版 App.css 的滚动条样式。
+// 统一放在根组件，所有页面/弹窗/Tab 内的滚动容器都可见。
+const GLOBAL_SCROLLBAR_CSS = `
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #c1c1c1 transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: #c1c1c1;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #a8a8a8;
+  }
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+`;
+
 const Login = lazy(() => import('./pages/home/Login.tsx'));
 const Register = lazy(() => import('./pages/home/Register.tsx'));
 const VerifyEmail = lazy(() => import('./pages/home/VerifyEmail.tsx'));
@@ -131,8 +159,11 @@ function AppContent() {
 // 根组件：包裹全局主题 Provider
 export default function App() {
   return (
-    <ThemeProvider>
-      <AppContent />
-    </ThemeProvider>
+    <>
+      <style>{GLOBAL_SCROLLBAR_CSS}</style>
+      <ThemeProvider>
+        <AppContent />
+      </ThemeProvider>
+    </>
   );
 }

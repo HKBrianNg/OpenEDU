@@ -110,7 +110,9 @@ export default function SportsVideo({ dataFile = 'data.json' }: SportsVideoProps
 
   if (error) {
     return (
-      <div style={{ padding: 24 }}>
+      <div
+        style={{ height: '100%', overflowY: 'auto', padding: 24, boxSizing: 'border-box' }}
+      >
         <Alert type="error" message={t('sportsVideo.error') + error} />
       </div>
     );
@@ -122,7 +124,16 @@ export default function SportsVideo({ dataFile = 'data.json' }: SportsVideoProps
 
   if (watchItem) {
     return (
-      <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto' }}>
+      <div
+        style={{
+          height: '100%',
+          overflowY: 'auto',
+          padding: 20,
+          maxWidth: 1000,
+          margin: '0 auto',
+          boxSizing: 'border-box',
+        }}
+      >
         <SportWatch
           item={watchItem}
           index={watchIndex >= 0 ? watchIndex + 1 : undefined}
@@ -140,38 +151,47 @@ export default function SportsVideo({ dataFile = 'data.json' }: SportsVideoProps
   }
 
   return (
-    <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: 18 }}>
-        <Title level={2} style={{ marginBottom: 4 }}>
-          {indexData?.title || t('sportsVideo.title')}
-        </Title>
-        <Text type="secondary" style={{ fontSize: 15 }}>
-          {indexData?.titleEn}
-        </Text>
-      </div>
-
-      {/* 七个项目就是七个「年级」，选择器是通用的，直接复用 */}
-      {indexData && (
-        <GradeSelector
-          chapters={indexData.chapters}
-          currentChapter={currentChapter}
-          onSelect={(link) => {
-            setLoading(true);
-            setError(null);
-            setCurrentChapter(link);
-          }}
-        />
-      )}
-
-      {loading && (
-        <div style={{ textAlign: 'center', padding: 48 }}>
-          <Spin />
-          <div style={{ marginTop: 12, color: '#999' }}>{t('sportsVideo.loading')}</div>
+    <div
+      style={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        padding: '20px 24px',
+        boxSizing: 'border-box',
+      }}
+    >
+      <div style={{ flexShrink: 0, maxWidth: 1000, width: '100%', margin: '0 auto' }}>
+        <div style={{ textAlign: 'center', marginBottom: 18 }}>
+          <Title level={2} style={{ marginBottom: 4 }}>
+            {indexData?.title || t('sportsVideo.title')}
+          </Title>
+          <Text type="secondary" style={{ fontSize: 15 }}>
+            {indexData?.titleEn}
+          </Text>
         </div>
-      )}
 
-      {!loading && category && (
-        <>
+        {/* 七个项目就是七个「年级」，选择器是通用的，直接复用 */}
+        {indexData && (
+          <GradeSelector
+            chapters={indexData.chapters}
+            currentChapter={currentChapter}
+            onSelect={(link) => {
+              setLoading(true);
+              setError(null);
+              setCurrentChapter(link);
+            }}
+          />
+        )}
+
+        {loading && (
+          <div style={{ textAlign: 'center', padding: 48 }}>
+            <Spin />
+            <div style={{ marginTop: 12, color: '#999' }}>{t('sportsVideo.loading')}</div>
+          </div>
+        )}
+
+        {!loading && category && (
           <div style={{ marginBottom: 18 }}>
             <Title level={3} style={{ marginBottom: 4 }}>
               {locale === 'zh' ? category.title : category.titleEn || category.title}
@@ -182,19 +202,35 @@ export default function SportsVideo({ dataFile = 'data.json' }: SportsVideoProps
                 : category.descriptionEn || category.description}
             </Paragraph>
           </div>
+        )}
+      </div>
 
+      {!loading && category && (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            maxWidth: 1000,
+            width: '100%',
+            margin: '0 auto',
+            paddingRight: 8,
+            boxSizing: 'border-box',
+          }}
+        >
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
               gap: 16,
+              paddingBottom: 40,
             }}
           >
             {(category.items || []).map((item) => (
               <SportCard key={item.id} item={item} onWatch={setWatchItem} />
             ))}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

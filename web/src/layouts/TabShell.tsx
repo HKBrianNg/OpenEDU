@@ -33,7 +33,7 @@ export function TabShell() {
         </span>
       ),
       children: (
-        <div style={{ height: '100%', overflowY: 'auto', paddingRight: 4 }}>
+        <div className="web-scroll-area" style={{ height: '100%', overflowY: 'auto', paddingRight: 4 }}>
           {resolveRouteElement(route)}
         </div>
       ),
@@ -46,10 +46,20 @@ export function TabShell() {
     <div style={{ height: '100%' }}>
       <style>{`
         .web-tab-shell { height: 100%; display: flex; flex-direction: column; }
-        .web-tab-shell .ant-tabs-nav { margin-bottom: 8px; flex: 0 0 auto; }
-        .web-tab-shell .ant-tabs-content-holder { overflow: hidden; }
-        .web-tab-shell .ant-tabs-content,
+        .web-tab-shell .ant-tabs-nav { margin: 0 0 8px 0; flex: 0 0 auto; }
+        /* antd v6: body-holder > body > content(pane) */
+        .web-tab-shell .ant-tabs-body-holder {
+          flex: 1;
+          min-height: 0;
+          position: relative;
+          overflow: hidden;
+        }
+        .web-tab-shell .ant-tabs-body,
+        .web-tab-shell .ant-tabs-content { height: 100%; }
+        /* v5 兼容保留 */
+        .web-tab-shell .ant-tabs-content-holder { flex: 1; min-height: 0; overflow: hidden; }
         .web-tab-shell .ant-tabs-tabpane { height: 100%; }
+        .web-scroll-area { scrollbar-gutter: stable; }
       `}</style>
 
       {/* 导航页时隐藏但保持挂载，功能页状态不会被清掉 */}
@@ -76,7 +86,7 @@ export function TabShell() {
       </div>
 
       {!activeIsTab && (
-        <div style={{ height: '100%', overflowY: 'auto' }}>
+        <div className="web-scroll-area" style={{ height: '100%', overflowY: 'auto' }}>
           {resolveRouteElement(activeRoute)}
         </div>
       )}

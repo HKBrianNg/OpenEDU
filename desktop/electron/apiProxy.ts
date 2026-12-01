@@ -6,7 +6,7 @@
 //   Pages 站点，复用它的转发通道；端口经 additionalArguments 传给 preload。
 //
 //   上游可覆盖：desktop/.env 设 VITE_DEV_API_TARGET=http://127.0.0.1:8787
-//   可连本地 wrangler dev 调试后端（与 client/.env 的用法一致）。
+//   可连本地 wrangler dev 调试后端（与 web/.env 的用法一致）。
 
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'

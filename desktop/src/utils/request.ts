@@ -1,6 +1,6 @@
 // client/src/utils/request.ts
 // 统一的后台请求模块：
-//  - 自动拼接 API_BASE（client/.env 的 VITE_API_BASE_URL）
+//  - 自动拼接 API_BASE（web/.env 的 VITE_API_BASE_URL）
 //  - 自动携带 Authorization: Bearer <token>（取自 localStorage）
 //  - 有 body 时自动加 Content-Type: application/json
 //  - HTTP 响应返回 { ok, status, data }（data 为后台返回的完整 JSON）

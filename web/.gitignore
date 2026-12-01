@@ -24,7 +24,7 @@ dist-ssr
 *.sw?
 
 # 本地数据目录（软链接指向 img-library/openEDU）
-client/public/data/
+public/data/
 
 # local env files
 .env

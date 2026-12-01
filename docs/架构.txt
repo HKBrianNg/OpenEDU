@@ -16,7 +16,7 @@ OpenEDU 系统架构
      ▼
   Cloudflare Pages  ── https://openedu-client.pages.dev
      │  ├─ 静态前端（React 产物）
-     │  └─ Pages Functions 代理层  ← client/functions/api/[[path]].js
+     │  └─ Pages Functions 代理层  ← web/functions/api/[[path]].js
      │
      │  转发发生在 Cloudflare 内侧，不经过访问者的网络
      ▼
@@ -38,7 +38,7 @@ OpenEDU 系统架构
 ////////////////////////////////////////////////////////////////
 
 OpenEDU/
-├── client/                     前端 → Cloudflare Pages
+├── web/                     前端 → Cloudflare Pages
 │   ├── functions/api/[[path]].js   同源 /api/* 代理层（Pages Functions）
 │   ├── scripts/pages-functions.mjs 编译上面那个，落位成 dist/_worker.js
 │   ├── public/data/                本地兜底数据
@@ -67,7 +67,7 @@ OpenEDU/
 │                               用途：生图清单、字幕抓取、歌曲整理
 │
 ├── docs/                       文档
-└── .github/workflows/ci.yml    只做 client 的 lint + test + build，不部署
+└── .github/workflows/ci.yml    只做 web 的 lint + test + build，不部署
 
 
 ////////////////////////////////////////////////////////////////
@@ -117,7 +117,7 @@ i18n：中 / 英（LocaleContext 切换）
 五、环境变量
 ////////////////////////////////////////////////////////////////
 
-前端（client/.env，本地文件，被 gitignore）
+前端（web/.env，本地文件，被 gitignore）
   VITE_API_BASE_URL=              留空 = 同源调用 /api/*（现在就这样）
                                   填了就是绕开代理直连后台（要能连 workers.dev）
   VITE_DEV_API_TARGET=            开发时 vite 把 /api 代理到哪
@@ -153,14 +153,14 @@ i18n：中 / 英（LocaleContext 切换）
 ////////////////////////////////////////////////////////////////
 
 本地开发
-  cd client && npm run dev
+  cd web && npm run dev
   /api 由 vite 代理（目标见 VITE_DEV_API_TARGET）
   注意：本地开发**需要 VPN**，因为要连线上 worker / Supabase。
         终端用户不需要，只有你自己开发时要。
 
 改了什么 → 部署什么
-  client/src/**                     前端：npm run build && npm run deploy
-  client/functions/api/[[path]].js  前端：npm run deploy（它就打包在前端产物里）
+  web/src/**                     前端：npm run build && npm run deploy
+  web/functions/api/[[path]].js  前端：npm run deploy（它就打包在前端产物里）
   worker/src/**                     后端：cd worker && npm run deploy
   worker/wrangler.toml 的 [vars]    后端：cd worker && npm run deploy
   两边都改                           各跑各的，先后顺序无所谓
@@ -211,5 +211,5 @@ i18n：中 / 英（LocaleContext 切换）
    长期面向大陆用户仍需备案域名 + 国内主机。
 
 4. CI 不部署
-   .github/workflows/ci.yml 只跑 client 的 lint / test / build。
+   .github/workflows/ci.yml 只跑 web 的 lint / test / build。
    上线一律手动 npm run deploy。

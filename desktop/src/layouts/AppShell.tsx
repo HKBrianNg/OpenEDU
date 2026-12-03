@@ -1,7 +1,7 @@
 // desktop/src/layouts/AppShell.tsx
 import { useState, useEffect } from 'react';
-import { Layout, Menu, Dropdown, Space, ConfigProvider, theme, Badge } from 'antd';
-import { useLocation } from 'react-router-dom';
+import { Layout, Menu, Dropdown, Space, ConfigProvider, theme } from 'antd';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LoginOutlined,
   LogoutOutlined,
@@ -10,20 +10,16 @@ import {
   GlobalOutlined,
   MoonOutlined,
   SunOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
 } from '@ant-design/icons';
 import { useLocale } from '../store/LocaleContext';
 import { useTabs } from '../store/TabContext';
 import { TabProvider } from '../store/TabContext';
 import { TabShell } from './TabShell';
-import { primaryMenu, type MenuItem } from './primaryMenu';
+import { canAccessRoute, filterMenuByAccess, primaryMenu, type MenuItem } from './primaryMenu';
 import type { MenuProps } from 'antd';
 import { LoginModal } from '../pages/home/components/LoginModal';
 import { useTheme } from '../store/ThemeContext';
 import { APP_CONFIG } from './app';
-import { useHealthCheck } from '../hooks/useHealthCheck';
-import { BackendHealthModal } from '../pages/home/components/BackendHealthModal';
 import { useAuth } from '../store/AuthContext';
 import { PreferencesModal } from '../pages/home/components/PreferencesModal';
 
@@ -80,16 +76,22 @@ function AppShellInner() {
   const { user, isAuthenticated, logout } = useAuth();
   const [navItems, setNavItems] = useState<MenuProps['items']>([]);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [healthOpen, setHealthOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
 
   const location = useLocation();
+  const navigate = useNavigate();
 
-  const { data: healthData, loading: healthLoading, error: healthError } = useHealthCheck();
+  // 直达链接 / 刷新后如果当前角色没有权限，直接回首页，不留无效 URL
+  useEffect(() => {
+    if (!canAccessRoute(location.pathname, user, isAuthenticated)) {
+      navigate('/', { replace: true });
+    }
+  }, [location.pathname, user, isAuthenticated, navigate]);
 
   useEffect(() => {
-    setNavItems(transformNav(primaryMenu, t, isDark, location.pathname));
-  }, [primaryMenu, locale, isDark, location.pathname]);
+    const visibleMenu = filterMenuByAccess(primaryMenu, user, isAuthenticated);
+    setNavItems(transformNav(visibleMenu, t, isDark, location.pathname));
+  }, [primaryMenu, locale, isDark, location.pathname, user, isAuthenticated]);
 
   const settingMenuItems: MenuProps['items'] = [
     {
@@ -108,33 +110,10 @@ function AppShellInner() {
       label: isDark ? t('shell.setting.light') : t('shell.setting.dark'),
       onClick: toggleTheme
     },
-    { type: 'divider' },
-    {
-      key: 'health',
-      icon: healthError
-        ? <CloseCircleOutlined style={{ color: '#ff4d4f' }} />
-        : healthData
-          ? <CheckCircleOutlined style={{ color: '#52c41a' }} />
-          : <CheckCircleOutlined />,
-      label: healthError
-        ? t('shell.health.error') || '后台异常'
-        : healthData
-          ? `${t('shell.health.ok') || '后台正常'} v${healthData.version}`
-          : t('shell.health.checking') || '检查后台服务',
-      onClick: () => setHealthOpen(true),
-    },
   ];
 
   const pageTextColor = isDark ? '#e5e7eb' : '#1f2937';
   const menuTheme = currentTheme;
-
-  const badgeStatus = healthLoading
-    ? 'processing'
-    : healthError
-      ? 'error'
-      : healthData
-        ? 'success'
-        : 'default';
 
   return (
     <Layout
@@ -219,7 +198,6 @@ function AppShellInner() {
               trigger={['click']}
             >
               <Space size={6} style={{ cursor: 'pointer' }}>
-                <Badge status={badgeStatus} size="small" />
                 <span style={{ fontSize: 16, color: isDark ? 'rgba(255,255,255,0.78)' : '#1f2937' }}>
                   {user.nickname || user.email}
                 </span>
@@ -227,7 +205,6 @@ function AppShellInner() {
             </Dropdown>
           ) : (
             <Space size={6}>
-              <Badge status={badgeStatus} size="small" />
               <span
                 style={{ cursor: 'pointer', fontSize: 16, color: isDark ? 'rgba(255,255,255,0.78)' : '#1f2937' }}
                 onClick={() => setLoginOpen(true)}
@@ -277,11 +254,6 @@ function AppShellInner() {
         open={loginOpen}
         onClose={()=> setLoginOpen(false)} 
         onSuccess={() => {}}
-      />
-
-      <BackendHealthModal
-        open={healthOpen}
-        onClose={() => setHealthOpen(false)}
       />
 
       <PreferencesModal

@@ -1,5 +1,5 @@
 // desktop/src/pages/home/components/PreferencesModal.tsx
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Tabs,
@@ -23,9 +23,10 @@ import {
   SaveOutlined,
 } from '@ant-design/icons';
 import { useLocale } from '../../../store/LocaleContext';
+import type { Locale } from '../../../i18n/types';
 import { useTheme } from '../../../store/ThemeContext';
 import { useAuth } from '../../../store/AuthContext';
-import { usePreferences } from '../../../store/hooks/usePreferences';
+import { usePreferences, type Preferences } from '../../../store/hooks/usePreferences';
 import { useUpdateNickname, useChangePassword } from '../../../store/hooks/useAuth';
 import {
   speechSupported,
@@ -121,20 +122,40 @@ export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
     setNickname(user?.nickname || '');
   }, [user?.nickname, open]);
 
-  const handleSavePreferences = async () => {
-    const values = {
-      theme: isDark ? 'dark' : 'light',
-      language: locale,
-      notifications: { email: notifEmail, push: notifPush, sms: notifSms },
-      privacy: { profile_public: privacyProfile, show_email: privacyEmail },
-    };
+  const persistPreferences = useCallback(
+    async (patch: Partial<Preferences> = {}): Promise<{ ok: boolean; message?: string }> => {
+      return save({
+        theme: patch.theme ?? (isDark ? 'dark' : 'light'),
+        language: patch.language ?? locale,
+        notifications: { email: notifEmail, push: notifPush, sms: notifSms },
+        privacy: { profile_public: privacyProfile, show_email: privacyEmail },
+      });
+    },
+    [save, isDark, locale, notifEmail, notifPush, notifSms, privacyProfile, privacyEmail],
+  );
 
-    const result = await save(values);
+  const handleSavePreferences = async () => {
+    const result = await persistPreferences();
     if (result.ok) {
       message.success(t('preferences.saveSuccess') || '保存成功');
     } else {
       message.error(result.message || t('preferences.saveFailed') || '保存失败');
     }
+  };
+
+  // 外观页改动立即落盘；批量保存按钮仍保留在通知/隐私页
+  const handleThemeChange = (checked: boolean) => {
+    toggleTheme();
+    void persistPreferences({ theme: checked ? 'dark' : 'light' }).then((result) => {
+      if (!result.ok) message.error(result.message || t('preferences.saveFailed') || '保存失败');
+    });
+  };
+
+  const handleLanguageChange = (value: Locale) => {
+    setLocale(value);
+    void persistPreferences({ language: value }).then((result) => {
+      if (!result.ok) message.error(result.message || t('preferences.saveFailed') || '保存失败');
+    });
   };
 
   const handleSaveNickname = async () => {
@@ -144,7 +165,7 @@ export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
     }
     const result = await updateNickname(nickname.trim());
     if (result.ok) {
-      updateUser({ nickname: nickname.trim() });
+      updateUser({ name: nickname.trim(), nickname: nickname.trim() });
       message.success(t('preferences.nicknameUpdated') || '昵称已更新');
     } else {
       message.error(result.message || t('preferences.updateFailed') || '更新失败');
@@ -199,7 +220,11 @@ export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
         children: (
           <Form layout="vertical">
             <Form.Item label={t('preferences.language') || '语言'}>
-              <Select value={locale} onChange={setLocale} style={{ maxWidth: 240 }}>
+              <Select
+                value={locale}
+                onChange={(value) => handleLanguageChange(value as Locale)}
+                style={{ maxWidth: 240 }}
+              >
                 <Select.Option value="zh-CN">简体中文</Select.Option>
                 <Select.Option value="zh-TW">繁體中文</Select.Option>
                 <Select.Option value="en">English</Select.Option>
@@ -211,7 +236,7 @@ export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
                   checkedChildren={<SoundOutlined />}
                   unCheckedChildren={<SoundOutlined />}
                   checked={isDark}
-                  onChange={toggleTheme}
+                  onChange={handleThemeChange}
                 />
                 <Text type="secondary">
                   {isDark
@@ -438,7 +463,8 @@ export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
       notifEmail, notifPush, notifSms, privacyProfile, privacyEmail, prefSaving,
       nickname, nickLoading, pwdLoading, oldPassword, newPassword, confirmPassword,
       speechSettings, zhVoices, enVoices,
-      handleSavePreferences, handleSaveNickname, handleChangePassword, handleSaveSpeech, handleTestSpeech,
+      handleSavePreferences, handleThemeChange, handleLanguageChange,
+      handleSaveNickname, handleChangePassword, handleSaveSpeech, handleTestSpeech,
     ],
   );
 

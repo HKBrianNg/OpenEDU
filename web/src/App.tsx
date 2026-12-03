@@ -10,6 +10,7 @@ import {
   useLocation,
 } from 'react-router-dom';
 import MainLayout from './layouts/index';
+import { canAccessRoute } from './layouts/primaryMenu';
 import { LocaleProvider } from './store/LocaleContext';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { ThemeProvider, useTheme } from './store/ThemeContext';
@@ -79,9 +80,15 @@ const GuestRoute = ({ children }: { children: React.ReactNode }) => {
 // MainLayout 里的 catch-all：先把 /dashboard 保护起来，其余交给 TabShell
 function AppRouteView() {
   const location = useLocation();
-  const { isAuthenticated } = useAuth();
-  if (location.pathname.startsWith('/dashboard') && !isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
+  const { user, isAuthenticated } = useAuth();
+  if (!canAccessRoute(location.pathname, user, isAuthenticated)) {
+    return (
+      <Navigate
+        to={isAuthenticated ? '/' : '/login'}
+        replace
+        state={{ from: location }}
+      />
+    );
   }
   return <TabShell />;
 }

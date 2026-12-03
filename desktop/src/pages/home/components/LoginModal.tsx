@@ -31,7 +31,7 @@ export function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
     const result = await login(values);
 
     if (result.ok && result.token && result.user) {
-      setAuth(result.token, result.user);
+      await setAuth(result.token, result.user, result.preference);
       msg.success(t('auth.loginSuccess'));
       form.resetFields();
       onClose();

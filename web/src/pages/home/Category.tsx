@@ -6,7 +6,8 @@
 import React from 'react';
 import { Card, Empty } from 'antd';
 import { useLocation } from 'react-router-dom';
-import { buildSubKey, primaryMenu, type SubModule } from '../../layouts/primaryMenu';
+import { buildSubKey, filterMenuByAccess, primaryMenu, type SubModule } from '../../layouts/primaryMenu';
+import { useAuth } from '../../store/AuthContext';
 import { useLocale } from '../../store/LocaleContext';
 import { useTabs } from '../../store/TabContext';
 
@@ -100,8 +101,10 @@ export const MenuCardGrid: React.FC<MenuCardGridProps> = ({ items, emptyText = '
 const Category: React.FC<{ routePath?: string }> = ({ routePath }) => {
   const location = useLocation();
   const { t } = useLocale();
+  const { user, isAuthenticated } = useAuth();
   const path = routePath ?? location.pathname.replace(/^\//, '').replace(/\/+$/, '');
-  const menuItem = primaryMenu.find((item) => item.route === `/${path}`);
+  const menuItem = filterMenuByAccess(primaryMenu, user, isAuthenticated)
+    .find((item) => item.route === `/${path}`);
 
   const items: MenuCardItem[] = (menuItem?.children || []).map((child: SubModule) => {
     const keyPrefix = buildSubKey(child.i18nPrefix);

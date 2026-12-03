@@ -42,7 +42,6 @@ const PUBLIC_401_PATHS = [
   '/api/register',
   '/api/check-email',
   '/api/check-nickname',
-  '/api/verify-email',
 ];
 
 // 登录态过期（带 token 请求收到 401）：

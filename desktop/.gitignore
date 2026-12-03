@@ -22,6 +22,9 @@ out
 .env.local
 .env.*.local
 
+# 本地用户档案（Desktop 离线模式，不进仓库）
+userprofile/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

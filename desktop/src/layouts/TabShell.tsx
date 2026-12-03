@@ -9,21 +9,27 @@
 import { useEffect, useRef } from 'react';
 import { Tabs } from 'antd';
 import { useLocale } from '../store/LocaleContext';
+import { useAuth } from '../store/AuthContext';
 import { tabMeta, useTabs } from '../store/TabContext';
+import { canAccessRoute } from '../layouts/primaryMenu';
 import { resolveRouteElement } from '../router/routeRegistry';
 
 export function TabShell() {
   const { t } = useLocale();
+  const { user, isAuthenticated } = useAuth();
   const { tabs, activeRoute, openTab, closeTab } = useTabs();
+
+  // 角色变化后旧 Tab 不能继续留在界面上（如管理员登出后切回普通用户）
+  const visibleTabs = tabs.filter((route) => canAccessRoute(route, user, isAuthenticated));
 
   // 当前在导航页时，Tabs 记住最后一个激活的功能 Tab
   const lastTabRef = useRef<string>('/');
-  const activeIsTab = tabs.includes(activeRoute);
+  const activeIsTab = visibleTabs.includes(activeRoute);
   useEffect(() => {
     if (activeIsTab) lastTabRef.current = activeRoute;
   }, [activeIsTab, activeRoute]);
 
-  const items = tabs.map((route) => {
+  const items = visibleTabs.map((route) => {
     const meta = tabMeta(route, t);
     return {
       key: route,
@@ -35,7 +41,7 @@ export function TabShell() {
       ),
       children: (
         <div className="custom-scroll" style={{ height: '100%', overflowY: 'auto' }}>
-          {resolveRouteElement(route)}
+          {resolveRouteElement(route, user, isAuthenticated)}
         </div>
       ),
     };
@@ -62,7 +68,7 @@ export function TabShell() {
       {/* 导航页（首页/卡片墙）不在 Tab 里，裸渲染 */}
       {!activeIsTab && (
         <div className="custom-scroll" style={{ height: '100%', overflowY: 'auto' }}>
-          {resolveRouteElement(activeRoute)}
+          {resolveRouteElement(activeRoute, user, isAuthenticated)}
         </div>
       )}
     </div>

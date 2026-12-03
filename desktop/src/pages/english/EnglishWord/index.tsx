@@ -9,7 +9,6 @@ import { useSpeech } from './hooks/useSpeech'
 import { useProgress } from './hooks/useProgress'
 import { buildEnglishWordSlugs } from '../../../utils/voiceAssets'
 import GradeSelector from './components/GradeSelector'
-import ProgressButtons from './components/ProgressButtons'
 import GroupSection from './components/GroupSection'
 import QuizModal from './components/QuizModal'
 import StatusFilter, { type StatusFilterValue } from './components/StatusFilter'
@@ -19,7 +18,7 @@ const COURSE_ID = 'EnglishWord'
 
 export function EnglishWord() {
     const { locale, t } = useLocale()
-    const { user, token, isAuthenticated } = useAuth()
+    const { user, isAuthenticated } = useAuth()
     const { speakingId, speak } = useSpeech()
 
     const [indexData, setIndexData] = useState<IndexData | null>(null)
@@ -40,16 +39,12 @@ export function EnglishWord() {
 
     const {
         progressLoaded,
-        syncing,
-        downloadProgress,
-        uploadProgress,
         toggleWordStatus,
         getWordStatus,
         setWordStatus,
         loadFromLocal,
     } = useProgress({
         userId: user?.id,
-        token,
         isAuthenticated,
         chapterName: currentChapterName,
     })
@@ -202,16 +197,6 @@ export function EnglishWord() {
                     .word-grid { grid-template-columns: 1fr; }
                 }
             `}</style>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <ProgressButtons
-                    isAuthenticated={isAuthenticated}
-                    progressLoaded={progressLoaded}
-                    syncing={syncing}
-                    onDownload={() => downloadProgress(true)}
-                    onUpload={() => uploadProgress()}
-                />
-            </div>
 
             <GradeSelector
                 chapters={indexData.chapters}

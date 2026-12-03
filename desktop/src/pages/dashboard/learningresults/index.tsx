@@ -5,7 +5,6 @@ import { Alert, Button, Collapse, Empty, Spin, Typography } from 'antd';
 import { Link } from 'react-router-dom';
 import { useLocale } from '../../../store/LocaleContext';
 import { useAuth } from '../../../store/AuthContext';
-import { api } from '../../../utils/request';
 import { storage, STORAGE_KEYS } from '../../../utils/storage';
 import { getCourseBaseUrl, getCourseDataUrl } from '../../../utils/coursePath';
 import { useSpeech } from '../../english/EnglishWord/hooks/useSpeech';
@@ -14,21 +13,6 @@ import { DEFAULT_COURSE, normalizeProgressMap } from '../../english/EnglishWord/
 import './learningresults.css';
 
 const { Title, Paragraph } = Typography;
-
-// 服务器返回的学习进度记录（snake_case）
-interface ProgressRecord {
-  course_name?: string | null;
-  content_en?: string | null;
-  content_zh?: string | null;
-  chapter_name?: string | null;
-  group_name?: string | null;
-  status?: string | null;
-}
-
-interface ProgressResponse {
-  success?: boolean;
-  data?: ProgressRecord[];
-}
 
 interface LearnedWord {
   key: string;
@@ -111,26 +95,32 @@ export function LearningResults() {
         });
       });
 
-      // 2) 服务器进度
+      // 2) 当前用户的本地进度 JSON（离线模式）
       if (isAuthenticated && user?.id) {
         try {
-          const res = await api.get<ProgressResponse>(
-            `/api/progress?userId=${encodeURIComponent(user.id)}`
-          );
-          if (res.ok && res.data?.success && Array.isArray(res.data.data)) {
-            res.data.data.forEach((record) => {
-              if (record.status !== 'mastered') return;
-              const en = record.content_en || '';
+          const res = (await window.ipcRenderer.invoke('profile:load-progress', {
+            id: user.id,
+          })) as {
+            ok?: boolean;
+            data?: Record<string, {
+              status?: string;
+              chapter?: string;
+              zh?: string;
+              course?: string;
+            }>;
+          };
+          if (res?.ok && res.data) {
+            Object.entries(res.data).forEach(([key, entry]) => {
+              if (entry.status !== 'mastered') return;
+              const [group = '', en = ''] = key.split('|');
               if (!en) return;
-              const group = record.group_name || '';
-              const key = `${group}|${en}`;
               map.set(key, {
                 key,
                 en,
-                zh: record.content_zh,
-                chapter: record.chapter_name || '',
+                zh: entry.zh || null,
+                chapter: entry.chapter || '',
                 group,
-                course: record.course_name || DEFAULT_COURSE,
+                course: entry.course || DEFAULT_COURSE,
               });
             });
           } else {

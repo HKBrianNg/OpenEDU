@@ -130,9 +130,6 @@ export const zh = {
   "englishword.filterAll": "全部",
   "englishword.filterNoMatch": "没有符合筛选条件的单词",
   "englishword.quizProgress": "学习进度",
-  "englishword.downloadProgress": "下载进度",
-  "englishword.uploadProgress": "上传进度",
-  "englishword.syncing": "同步中...",
   // 测验相关
   'englishword.quizButton': '测验',
   'englishword.quizNotEnough': '学习中的单词不足 10 个，无法测验',
@@ -284,9 +281,6 @@ export const en = {
   "englishword.filterAll": "All",
   "englishword.filterNoMatch": "No words match this filter",
   "englishword.quizProgress": "Learning Progress",
-  "englishword.downloadProgress": "Download Progress",
-  "englishword.uploadProgress": "Upload Progress",
-  "englishword.syncing": "Syncing...",
   // 测验相关
   'englishword.quizButton': 'Quiz',
   'englishword.quizNotEnough': 'Not enough learning words. Need at least 10 to start a quiz.',
@@ -437,9 +431,6 @@ export const zhTW = {
   'englishword.filterAll': '全部',
   'englishword.filterNoMatch': '沒有符合篩選條件的單字',
   'englishword.quizProgress': '學習進度',
-  'englishword.downloadProgress': '下載進度',
-  'englishword.uploadProgress': '上傳進度',
-  'englishword.syncing': '同步中...',
   // 測驗相關
   'englishword.quizButton': '測驗',
   'englishword.quizNotEnough': '學習中的單字不足 10 個，無法測驗',

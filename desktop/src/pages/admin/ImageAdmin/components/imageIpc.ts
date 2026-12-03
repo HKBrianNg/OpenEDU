@@ -10,8 +10,8 @@
 // 缩图不用 sharp（避免 Electron ABI rebuild），用隐藏 BrowserWindow 的 canvas 编码；
 // 与 img-library scripts/gen-thumbs.mjs 参数对齐。
 
-import { ipcMain } from 'electron'
 import { BrowserWindow } from 'electron'
+import { registerAdminHandler } from '../../../../../electron/userProfiles'
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, copyFileSync, unlinkSync, existsSync } from 'fs'
 import { join } from 'path'
 
@@ -331,7 +331,7 @@ async function deleteWordImage(payload: { contentLink: string; index: number }) 
 // ─── IPC 注册 ───
 
 export function registerImageIpc() {
-  ipcMain.handle('wordimages:load', async () => {
+  registerAdminHandler('wordimages:load', async () => {
     try {
       return { ok: true, ...loadWordImages() }
     } catch (err: any) {
@@ -340,7 +340,7 @@ export function registerImageIpc() {
     }
   })
 
-  ipcMain.handle('wordimages:import', async (_e, payload: any) => {
+  registerAdminHandler('wordimages:import', async (_e, payload: any) => {
     try {
       return await importWordImage(payload)
     } catch (err: any) {
@@ -349,7 +349,7 @@ export function registerImageIpc() {
     }
   })
 
-  ipcMain.handle('wordimages:gen-thumbs', async (e, payload: any) => {
+  registerAdminHandler('wordimages:gen-thumbs', async (e, payload: any) => {
     try {
       const push = (p: any) => {
         try {
@@ -366,7 +366,7 @@ export function registerImageIpc() {
     }
   })
 
-  ipcMain.handle('wordimages:delete', async (_e, payload: any) => {
+  registerAdminHandler('wordimages:delete', async (_e, payload: any) => {
     const items: any[] = Array.isArray(payload) ? payload : []
     if (items.length === 0) return { ok: false, error: '没有勾选任何条目' }
     const results: any[] = []

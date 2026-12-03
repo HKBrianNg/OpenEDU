@@ -1,6 +1,7 @@
 // desktop/src/pages/admin/SongsAdmin/components/songIpc.ts
-import { ipcMain, dialog } from 'electron'
+import { dialog } from 'electron'
 import type * as Electron from 'electron'
+import { registerAdminHandler } from '../../../../../electron/userProfiles'
 import fs from 'fs/promises'
 import { existsSync } from 'fs'
 import { join, resolve } from 'path'
@@ -184,7 +185,7 @@ async function writeData(courseId: string, data: CourseData): Promise<void> {
 
 export function registerSongIpc() {
   // 載入歌曲
-  ipcMain.handle('songs:load', async (_e, courseId: string) => {
+  registerAdminHandler('songs:load', async (_e, courseId: string) => {
     try {
       const data = await readData(courseId)
       return { ok: true, data }
@@ -195,7 +196,7 @@ export function registerSongIpc() {
   })
 
   // 新增歌曲（本地文件）
-  ipcMain.handle('songs:add', async (_e, payload: any) => {
+  registerAdminHandler('songs:add', async (_e, payload: any) => {
     try {
       const { courseId, name, artist, category, audioSrc, lyricSrc } = payload
       const data = await readData(courseId)
@@ -231,7 +232,7 @@ export function registerSongIpc() {
   })
 
   // 刪除歌曲：从 data.json 移除条目，并连带删除对应的音频/歌词文件
-  ipcMain.handle('songs:remove', async (_e, payload: any) => {
+  registerAdminHandler('songs:remove', async (_e, payload: any) => {
     try {
       const { courseId, name, artist } = payload
       const data = await readData(courseId)
@@ -258,7 +259,7 @@ export function registerSongIpc() {
   })
 
   // 编辑歌曲：更新文本字段；audioSrc/lyricSrc 提供时替换文件（旧文件随之删除）
-  ipcMain.handle('songs:update', async (_e, payload: any) => {
+  registerAdminHandler('songs:update', async (_e, payload: any) => {
     try {
       const { courseId, name, artist, updates, audioSrc, lyricSrc } = payload
       const data = await readData(courseId)
@@ -309,7 +310,7 @@ export function registerSongIpc() {
   })
 
   // 文件選擇器
-  ipcMain.handle(
+  registerAdminHandler(
     'dialog:pick-file',
     async (
       _e: Electron.IpcMainInvokeEvent,
@@ -333,7 +334,7 @@ export function registerSongIpc() {
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // 在線搜索
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  ipcMain.handle('songs:search', async (_e, arg: any) => {
+  registerAdminHandler('songs:search', async (_e, arg: any) => {
     const keyword = typeof arg === 'string' ? arg : (arg?.keyword ?? '')
     const q = String(keyword).trim()
 
@@ -361,7 +362,7 @@ export function registerSongIpc() {
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // 歌曲詳情預覽 ← 本地有走文件，没有 fallback 到 gequhai
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  ipcMain.handle('songs:detail', async (_e, payload: any) => {
+  registerAdminHandler('songs:detail', async (_e, payload: any) => {
     try {
       const { courseId = 'ChineseSongs', songId, name, artist } = payload || {}
 
@@ -443,7 +444,7 @@ export function registerSongIpc() {
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // 在線導入 ← 接收 UI 覆盖参数，音频尽力下载，歌词必落
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  ipcMain.handle('songs:import', async (_e, payload: any) => {
+  registerAdminHandler('songs:import', async (_e, payload: any) => {
     try {
       const {
         song,

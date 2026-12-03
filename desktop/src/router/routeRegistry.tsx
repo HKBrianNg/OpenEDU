@@ -5,6 +5,7 @@
 // 未在静态映射里的路径落到 Category 卡片墙（保持原 :routePath 兜底行为）。
 
 import type { ReactNode } from 'react';
+import { canAccessRoute, type AccessUser } from '../layouts/primaryMenu';
 import { Home } from '../pages/home';
 import { Category } from '../pages/home/Category';
 import { SportVideo } from '../pages/sports/SportVideo';
@@ -79,8 +80,20 @@ const registry: Record<string, ReactNode> = {
  * 解析 route 对应的页面。静态映射命中直接返回；
  * 其余按原 Category 兜底（/admin、/music 这类模块首页 → 子功能卡片墙）。
  */
-export function resolveRouteElement(route: string): ReactNode {
-  if (registry[route]) return registry[route];
-  const routePath = route.replace(/^\//, '').replace(/\/+$/, '');
+export function resolveRouteElement(
+  route: string,
+  user: AccessUser,
+  isAuthenticated = Boolean(user),
+): ReactNode {
+  const path = route.replace(/\/+$/, '') || '/';
+  if (!canAccessRoute(path, user, isAuthenticated)) {
+    return (
+      <div style={{ padding: 32, textAlign: 'center', opacity: 0.65 }}>
+        403 · Forbidden
+      </div>
+    );
+  }
+  if (registry[path]) return registry[path];
+  const routePath = path.replace(/^\//, '');
   return <Category routePath={routePath} />;
 }

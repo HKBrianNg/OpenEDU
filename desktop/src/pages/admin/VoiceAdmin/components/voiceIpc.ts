@@ -6,8 +6,8 @@
 // 试听不再用 pygame，而是合成后以 base64 交给渲染层 <audio> 播放。
 // 音频与 audio.json 元数据的目录结构、文件名、字段与 Python 版完全兼容。
 
-import { ipcMain } from 'electron'
 import fs from 'node:fs'
+import { registerAdminHandler } from '../../../../../electron/userProfiles'
 import os from 'node:os'
 import path from 'node:path'
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts'
@@ -195,7 +195,7 @@ function sendProgress(sender: Electron.WebContents, p: GenProgress) {
 
 export function registerVoiceIpc() {
   // ─── 项目发现 ───
-  ipcMain.handle('voice:projects', async (): Promise<IpcResult<VoiceProject[]>> => {
+  registerAdminHandler('voice:projects', async (): Promise<IpcResult<VoiceProject[]>> => {
     const projects: VoiceProject[] = []
     for (const name of ALLOWED_PROJECTS) {
       const dataFile = path.join(projectDirOf(name), 'data.json')
@@ -225,7 +225,7 @@ export function registerVoiceIpc() {
   })
 
   // ─── 云端音色列表 ───
-  ipcMain.handle('voice:voices', async (): Promise<IpcResult<CloudVoice[]>> => {
+  registerAdminHandler('voice:voices', async (): Promise<IpcResult<CloudVoice[]>> => {
     try {
       const t = new MsEdgeTTS({ enableLogger: false })
       try {
@@ -245,7 +245,7 @@ export function registerVoiceIpc() {
   })
 
   // ─── 加载项目条目（data.json → content/*.json，chapters / groups 两种结构）───
-  ipcMain.handle(
+  registerAdminHandler(
     'voice:load',
     async (
       _e,
@@ -446,7 +446,7 @@ export function registerVoiceIpc() {
   )
 
   // ─── 试听：合成 → base64（渲染层用 <audio src="data:audio/mpeg;base64,...">）───
-  ipcMain.handle('voice:preview', async (_e, text: string, voice: string): Promise<IpcResult<string>> => {
+  registerAdminHandler('voice:preview', async (_e, text: string, voice: string): Promise<IpcResult<string>> => {
     if (!text?.trim()) return { ok: false, error: 'emptyText' }
     try {
       // 粤语试听（zh-HK 音色）同样先简转繁，否则读出来的音不准
@@ -466,7 +466,7 @@ export function registerVoiceIpc() {
   })
 
   // ─── 批量生成（写 mp3 + 回写 audio.json，进度经 voice:progress 推送）───
-  ipcMain.handle(
+  registerAdminHandler(
     'voice:generate',
     async (
       e,
@@ -590,7 +590,7 @@ export function registerVoiceIpc() {
   )
 
   // ─── 取消生成 ───
-  ipcMain.handle('voice:cancel', async (): Promise<IpcResult<null>> => {
+  registerAdminHandler('voice:cancel', async (): Promise<IpcResult<null>> => {
     if (generating) cancelRequested = true
     return { ok: true, data: null }
   })

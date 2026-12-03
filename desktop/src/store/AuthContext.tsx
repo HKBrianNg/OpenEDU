@@ -1,13 +1,15 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { storage, STORAGE_KEYS } from '../utils/storage';
-// 如果桌面版有 ThemeContext / LocaleContext，取消注释下面两行并引入
-// import { useTheme } from './ThemeContext';
-// import { useLocale } from './LocaleContext';
-// import { usePreferences } from './hooks/usePreferences';
+import { useTheme } from './ThemeContext';
+import { useLocale } from './LocaleContext';
+import type { Preferences } from './hooks/usePreferences';
+import type { UserPreference } from './hooks/useAuth';
+import { migrateGuestEvents } from '../pages/dashboard/mycalendar/api';
 
 interface User {
   id: string;
+  name?: string;
   email: string;
   nickname: string;
   role: string;
@@ -17,7 +19,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
-  login: (token: string, user: User) => void;
+  login: (token: string, user: User, preference?: UserPreference) => Promise<void>;
   logout: () => void;
   updateUser: (patch: Partial<User>) => void;
 }
@@ -47,6 +49,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return storage.getRaw(STORAGE_KEYS.token);
   });
 
+  const { theme, setTheme } = useTheme();
+  const { locale, setLocale } = useLocale();
+
   // 清理用户级缓存
   const clearUserScopedCache = () => {
     storage.remove(STORAGE_KEYS.englishwordProgress);
@@ -60,24 +65,70 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setToken(null);
       setUser(null);
       clearUserScopedCache();
+      // 主进程的 admin IPC 会话同步失效
+      void window.ipcRenderer.invoke('profile:logout');
     };
     window.addEventListener('auth:expired', onAuthExpired);
     return () => window.removeEventListener('auth:expired', onAuthExpired);
   }, []);
 
-  const login = (newToken: string, newUser: User) => {
+  // 刷新/重启后用本地 token + user id 恢复主进程会话；
+  // 主进程会重新读档案确认 role，渲染层无法伪造 admin。
+  useEffect(() => {
+    const savedToken = storage.getRaw(STORAGE_KEYS.token);
+    const savedUser = storage.get<User>(STORAGE_KEYS.user);
+    if (savedToken && savedUser?.id) {
+      void window.ipcRenderer.invoke('profile:restore-session', {
+        token: savedToken,
+        id: savedUser.id,
+      });
+    }
+  }, []);
+
+  const login = async (
+    newToken: string,
+    newUser: User,
+    preference?: UserPreference,
+  ) => {
     setToken(newToken);
     setUser(newUser);
     storage.setRaw(STORAGE_KEYS.token, newToken);
     storage.set(STORAGE_KEYS.user, newUser);
 
-    // TODO: 后续接 preference 时取消注释
-    // const { refresh: refreshPrefs } = usePreferences({ autoLoad: false });
-    // const result = await refreshPrefs();
-    // if (result.ok && result.data) {
-    //   if (result.data.theme === 'dark') setTheme('dark');
-    //   if (result.data.language === 'en-US') setLocale('en');
-    // }
+    // 本地用户档案里的 preference 是唯一来源；登录后同步主题/语言并写缓存。
+    const language = preference?.language || locale;
+    const themeValue: 'dark' | 'light' =
+      preference?.theme === 'dark' || preference?.theme === 'light'
+        ? preference.theme
+        : theme === 'dark'
+          ? 'dark'
+          : 'light';
+    setTheme(themeValue);
+    if (language === 'en' || language === 'en-US') {
+      setLocale('en');
+    } else if (language === 'zh-TW') {
+      setLocale('zh-TW');
+    } else {
+      setLocale('zh-CN');
+    }
+
+    const cached: Preferences = {
+      theme: themeValue,
+      language,
+      notifications: {
+        email: preference?.notifications?.email ?? false,
+        push: preference?.notifications?.push ?? false,
+        sms: preference?.notifications?.sms ?? false,
+      },
+      privacy: {
+        profile_public: preference?.privacy?.profile_public ?? false,
+        show_email: preference?.privacy?.show_email ?? false,
+      },
+    };
+    storage.set(STORAGE_KEYS.preferences, cached);
+
+    // 游客日程迁移到当前用户的本地日历 JSON（离线模式，不走 worker）
+    await migrateGuestEvents();
   };
 
   const logout = () => {
@@ -86,6 +137,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     storage.remove(STORAGE_KEYS.token);
     storage.remove(STORAGE_KEYS.user);
     clearUserScopedCache();
+    void window.ipcRenderer.invoke('profile:logout');
   };
 
   const updateUser = (patch: Partial<User>) => {

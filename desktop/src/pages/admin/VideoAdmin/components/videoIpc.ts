@@ -11,8 +11,8 @@
 //
 // yt-dlp 靠 PATH（pip install yt-dlp），不需要 API key。
 
-import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
+import { registerAdminHandler } from '../../../../../electron/userProfiles'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, mkdtempSync, readdirSync } from 'fs'
 import { join, basename } from 'path'
 import os from 'os'
@@ -497,7 +497,7 @@ const transcriptItemOf = (payload: any) => ({
 })
 
 export function registerVideoIpc() {
-  ipcMain.handle('videos:load', async () => {
+  registerAdminHandler('videos:load', async () => {
     try {
       return { ok: true, ...loadCatalog() }
     } catch (err: any) {
@@ -506,7 +506,7 @@ export function registerVideoIpc() {
     }
   })
 
-  ipcMain.handle('videos:search', async (_e, payload: any) => {
+  registerAdminHandler('videos:search', async (_e, payload: any) => {
     try {
       const rows = await searchOnline(payload?.keyword, payload?.limit)
       return { ok: true, data: rows }
@@ -516,7 +516,7 @@ export function registerVideoIpc() {
     }
   })
 
-  ipcMain.handle('videos:import-online', async (e, payload: any) => {
+  registerAdminHandler('videos:import-online', async (e, payload: any) => {
     try {
       const res = await importOnline(payload, (l) => pushLog(e, l))
       return { ok: true, data: res }
@@ -526,7 +526,7 @@ export function registerVideoIpc() {
     }
   })
 
-  ipcMain.handle('videos:fetch-transcript', async (e, payload: any) => {
+  registerAdminHandler('videos:fetch-transcript', async (e, payload: any) => {
     try {
       const res = await fetchTranscript(transcriptItemOf(payload), (l) => pushLog(e, l))
       return { ok: true, data: res }
@@ -538,7 +538,7 @@ export function registerVideoIpc() {
 
   // 批量抓字幕：逐条跑 yt-dlp（串行，避免并发触发 YouTube 风控），
   // 进度经 videos:progress 事件推给发起方
-  ipcMain.handle('videos:fetch-transcripts-batch', async (e, payload: any) => {
+  registerAdminHandler('videos:fetch-transcripts-batch', async (e, payload: any) => {
     const items: any[] = Array.isArray(payload?.items) ? payload.items : []
     if (items.length === 0) return { ok: false, error: '没有勾选任何视频' }
     const total = items.length
@@ -565,7 +565,7 @@ export function registerVideoIpc() {
     return { ok: true, data: { results, ok: results.every((r) => r.ok) } }
   })
 
-  ipcMain.handle('videos:import-transcript', async (_e, payload: any) => {
+  registerAdminHandler('videos:import-transcript', async (_e, payload: any) => {
     try {
       const res = await importTranscript(transcriptItemOf(payload), payload?.srcPath)
       return { ok: true, data: res }
@@ -575,7 +575,7 @@ export function registerVideoIpc() {
     }
   })
 
-  ipcMain.handle('videos:update', async (_e, payload: any) => {
+  registerAdminHandler('videos:update', async (_e, payload: any) => {
     try {
       return updateVideo(payload)
     } catch (err: any) {
@@ -584,7 +584,7 @@ export function registerVideoIpc() {
     }
   })
 
-  ipcMain.handle('videos:remove', async (_e, payload: any) => {
+  registerAdminHandler('videos:remove', async (_e, payload: any) => {
     try {
       return removeVideo(payload)
     } catch (err: any) {

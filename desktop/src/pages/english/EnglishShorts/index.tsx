@@ -11,7 +11,6 @@ import { useProgress } from '../EnglishWord/hooks/useProgress';
 import ShortQuizModal, { type QuizItem } from './components/ShortQuizModal';
 import StatusFilter, { type StatusFilterValue } from '../EnglishWord/components/StatusFilter';
 import WordStatusButton from '../EnglishWord/components/WordStatusButton';
-import ProgressButtons from '../EnglishWord/components/ProgressButtons';
 import type { EnglishShortsData, ShortGroup, ShortItem } from './types';
 import './englishShorts.css';
 
@@ -22,7 +21,7 @@ const GAP_MS = 650;
 
 export function EnglishShorts() {
   const { t } = useLocale();
-  const { user, token, isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
 
   const {
     getWordStatus,
@@ -30,13 +29,8 @@ export function EnglishShorts() {
     toggleWordStatus,
     loadFromLocal,
     progressLoaded,
-    localProgress,
-    syncing,
-    downloadProgress,
-    uploadProgress,
   } = useProgress({
     userId: user?.id,
-    token,
     isAuthenticated,
     course: COURSE_ID,
   });
@@ -151,24 +145,9 @@ export function EnglishShorts() {
     loadFromLocal();
   }, [loadFromLocal]);
 
-  const triedDownloadRef = useRef(false);
-  useEffect(() => {
-    if (!isAuthenticated || !progressLoaded || triedDownloadRef.current) return;
-    if (Object.keys(localProgress).length > 0) return;
-    triedDownloadRef.current = true;
-    downloadProgress();
-  }, [isAuthenticated, progressLoaded, localProgress, downloadProgress]);
-
-  const [uploadTick, setUploadTick] = useState(0);
-  useEffect(() => {
-    if (!uploadTick) return;
-    uploadProgress();
-  }, [uploadTick, uploadProgress]);
-
   const [synced, setSynced] = useState<number | null>(null);
 
   const handleQuizFinish = useCallback((correct: number) => {
-    setUploadTick(t => t + 1);
     setSynced(correct);
   }, []);
 
@@ -480,24 +459,8 @@ export function EnglishShorts() {
           </div>
 
           {!loading && !error && data && (
-            <div
-              style={{
-                marginBottom: 14,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
+            <div style={{ marginBottom: 14 }}>
               <StatusFilter value={statusFilter} counts={statusCounts} onChange={setStatusFilter} />
-              <ProgressButtons
-                isAuthenticated={isAuthenticated}
-                progressLoaded={progressLoaded}
-                syncing={syncing}
-                onDownload={downloadProgress}
-                onUpload={uploadProgress}
-              />
             </div>
           )}
 

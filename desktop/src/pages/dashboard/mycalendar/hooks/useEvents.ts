@@ -11,7 +11,7 @@ export const useEvents = () => {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // 首次加载：已登录从后台拉取，未登录（游客）读本地存储
+  // 首次加载：已登录从本地用户 JSON 读取，未登录（游客）读本地存储
   // （游客→登录的日程迁移由 AuthContext.login 统一处理，这里不重复做）
   useEffect(() => {
     let cancelled = false;
@@ -54,7 +54,7 @@ export const useEvents = () => {
         return;
       }
 
-      // 已登录：走后台
+      // 已登录：写入本地用户 JSON
       if (editingId) {
         const updated = await eventApi.update(editingId, event);
         setEvents((prev) => prev.map((e) => (e.id === editingId ? updated : e)));

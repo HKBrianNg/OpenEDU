@@ -4,13 +4,15 @@
 
 import React from 'react';
 import { MenuCardGrid, type MenuCardItem } from './Category';
-import { primaryMenu } from '../../layouts/primaryMenu';
+import { filterMenuByAccess, primaryMenu } from '../../layouts/primaryMenu';
+import { useAuth } from '../../store/AuthContext';
 import { useLocale } from '../../store/LocaleContext';
 
 const Home: React.FC = () => {
   const { t } = useLocale();
+  const { user, isAuthenticated } = useAuth();
 
-  const items: MenuCardItem[] = primaryMenu.map((item) => {
+  const items: MenuCardItem[] = filterMenuByAccess(primaryMenu, user, isAuthenticated).map((item) => {
     const keyPrefix = item.i18nPrefix.replace(/^card\./, 'home.card.');
     return {
       route: item.route,

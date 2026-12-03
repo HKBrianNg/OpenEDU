@@ -4,7 +4,8 @@ import * as Icons from '@ant-design/icons';
 import type { FC } from 'react';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import { useLocale } from '../../store/LocaleContext';
-import { primaryMenu } from '../../layouts/primaryMenu';
+import { filterMenuByAccess, primaryMenu } from '../../layouts/primaryMenu';
+import { useAuth } from '../../store/AuthContext';
 import { ModuleCard } from './components/ModuleCard';
 
 const { useBreakpoint } = Grid;
@@ -26,12 +27,14 @@ const moduleNsMap: Record<string, string> = {
 export function Category({ routePath }: { routePath: string }) {
   const screens = useBreakpoint();
   const { t } = useLocale();
+  const { user, isAuthenticated } = useAuth();
 
   // antd 的 screens 是「≥断点即 true」（md=true 时 sm 也为 true），
   // 必须从大到小判断，否则宽屏恒命中 sm 分支、卡片被拉得过宽
   const cols = screens.xs ? 1 : screens.md ? 4 : screens.sm ? 2 : 1;
 
-  const entry = primaryMenu.find(item => item.route === `/${routePath}`);
+  const entry = filterMenuByAccess(primaryMenu, user, isAuthenticated)
+    .find(item => item.route === `/${routePath}`);
   const subItems = entry?.children ?? [];
 
   const getIcon = (iconName: string): React.ReactNode => {

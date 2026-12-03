@@ -1,35 +1,25 @@
 // desktop/src/store/hooks/useAuth.ts
 import { useCallback, useRef, useState } from 'react';
-import { api } from '../../utils/request';
+import { useAuth } from '../AuthContext';
 
-interface LoginResponse {
-  code: string;
-  message?: string;
-  data?: { token: string; user: AuthUser };
-}
-
-interface AuthUser {
+export interface AuthUser {
   id: string;
+  name?: string;
   email: string;
   nickname: string;
   role: 'user' | 'admin' | string;
-  status: 'active' | 'pending' | 'disabled' | string;
+  status?: 'active' | 'pending' | 'disabled' | string;
   [k: string]: unknown;
 }
 
-interface CheckResponse {
-  code: string;
-  message?: string;
-  data?: { available?: boolean; status?: string };
+export interface UserPreference {
+  language: string;
+  theme: string;
+  notifications?: { email?: boolean; push?: boolean; sms?: boolean };
+  privacy?: { profile_public?: boolean; show_email?: boolean };
 }
 
-interface RegisterResponse {
-  code: string;
-  message?: string;
-  data?: { user: AuthUser };
-}
-
-// 登录（mutation）
+// 登录（本地 UserProfile JSON，不经过 worker）
 export function useLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,24 +31,34 @@ export function useLogin() {
       message?: string;
       token?: string;
       user?: AuthUser;
+      preference?: UserPreference;
     }> => {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.post<LoginResponse>('/api/auth/login', values);
-        if (res.ok) {
+        const res = (await window.ipcRenderer.invoke('profile:login', {
+          identifier: values.email,
+          password: values.password,
+        })) as {
+          ok: boolean;
+          code?: string;
+          message?: string;
+          token?: string;
+          user?: AuthUser;
+          preference?: UserPreference;
+        };
+        if (res?.ok) {
           return {
             ok: true,
-            code: res.data.code,
-            message: res.data.message,
-            token: res.data.data?.token,
-            user: res.data.data?.user,
+            token: res.token,
+            user: res.user,
+            preference: res.preference,
           };
         }
-        setError(res.data?.message || 'loginFailed');
-        return { ok: false, code: res.data?.code, message: res.data?.message };
+        setError(res?.code || 'loginFailed');
+        return { ok: false, code: res?.code, message: res?.message };
       } catch (e) {
-        const msg = (e as Error)?.message || 'networkError';
+        const msg = (e as Error)?.message || 'localProfileError';
         setError(msg);
         return { ok: false, message: msg };
       } finally {
@@ -71,7 +71,7 @@ export function useLogin() {
   return { login, loading, error };
 }
 
-// 邮箱预检：内置缓存
+// 邮箱预检：查本地 UserProfile JSON
 export function useEmailCheck() {
   const [checking, setChecking] = useState(false);
   const cacheRef = useRef(new Map<string, boolean>());
@@ -82,8 +82,10 @@ export function useEmailCheck() {
     }
     setChecking(true);
     try {
-      const res = await api.get<CheckResponse>(`/api/check-email?email=${encodeURIComponent(email)}`);
-      const available = res.data?.data?.available !== false;
+      const res = (await window.ipcRenderer.invoke('profile:check-email', { email })) as {
+        available?: boolean;
+      };
+      const available = res?.available !== false;
       cacheRef.current.set(email, available);
       return available;
     } catch {
@@ -96,7 +98,7 @@ export function useEmailCheck() {
   return { check, checking };
 }
 
-// 昵称预检
+// 昵称预检：查本地 UserProfile JSON
 export function useNicknameCheck() {
   const [checking, setChecking] = useState(false);
   const cacheRef = useRef(new Map<string, boolean>());
@@ -107,8 +109,10 @@ export function useNicknameCheck() {
     }
     setChecking(true);
     try {
-      const res = await api.get<CheckResponse>(`/api/check-nickname?nickname=${encodeURIComponent(nickname)}`);
-      const available = res.data?.data?.available !== false;
+      const res = (await window.ipcRenderer.invoke('profile:check-nickname', { nickname })) as {
+        available?: boolean;
+      };
+      const available = res?.available !== false;
       cacheRef.current.set(nickname, available);
       return available;
     } catch {
@@ -121,7 +125,7 @@ export function useNicknameCheck() {
   return { check, checking };
 }
 
-// 注册（mutation）
+// 注册（本地创建 UserProfile JSON，不经过 worker）
 export function useRegister() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,19 +134,27 @@ export function useRegister() {
     async (values: { email: string; password: string; nickname: string }): Promise<{
       ok: boolean;
       message?: string;
+      code?: string;
       user?: AuthUser;
+      preference?: UserPreference;
     }> => {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.post<RegisterResponse>('/api/register', values);
-        if (res.ok) {
-          return { ok: true, message: res.data?.message, user: res.data?.data?.user };
+        const res = (await window.ipcRenderer.invoke('profile:register', values)) as {
+          ok: boolean;
+          message?: string;
+          code?: string;
+          user?: AuthUser;
+          preference?: UserPreference;
+        };
+        if (res?.ok) {
+          return { ok: true, message: res.message, user: res.user, preference: res.preference };
         }
-        setError(res.data?.message || 'registerFailed');
-        return { ok: false, message: res.data?.message };
+        setError(res?.code || 'registerFailed');
+        return { ok: false, code: res?.code, message: res?.message };
       } catch (e) {
-        const msg = (e as Error)?.message || 'networkError';
+        const msg = (e as Error)?.message || 'localProfileError';
         setError(msg);
         return { ok: false, message: msg };
       } finally {
@@ -159,27 +171,37 @@ export function useRegister() {
 export function useUpdateNickname() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
 
   const updateNickname = useCallback(
     async (nickname: string): Promise<{ ok: boolean; message?: string }> => {
       setLoading(true);
       setError(null);
+      if (!user?.id) {
+        setError('noUser');
+        setLoading(false);
+        return { ok: false, message: 'noUser' };
+      }
       try {
-        const res = await api.patch<{ code: string; message?: string }>('/api/profile', { nickname });
-        if (res.ok) {
-          return { ok: true, message: res.data?.message };
+        const res = (await window.ipcRenderer.invoke('profile:update-nickname', {
+          id: user.id,
+          nickname,
+        })) as { ok?: boolean; code?: string; message?: string };
+        if (res?.ok) {
+          return { ok: true, message: res.message };
         }
-        setError(res.data?.message || 'updateFailed');
-        return { ok: false, message: res.data?.message };
+        const msg = res?.code || 'updateFailed';
+        setError(msg);
+        return { ok: false, message: msg };
       } catch (e) {
-        const msg = (e as Error)?.message || 'networkError';
+        const msg = (e as Error)?.message || 'localProfileError';
         setError(msg);
         return { ok: false, message: msg };
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [user?.id],
   );
 
   return { updateNickname, loading, error };
@@ -189,6 +211,7 @@ export function useUpdateNickname() {
 export function useChangePassword() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
 
   const changePassword = useCallback(
     async (values: { oldPassword: string; newPassword: string }): Promise<{
@@ -198,76 +221,33 @@ export function useChangePassword() {
     }> => {
       setLoading(true);
       setError(null);
+      if (!user?.id) {
+        setError('noUser');
+        setLoading(false);
+        return { ok: false, message: 'noUser' };
+      }
       try {
-        const res = await api.put<{ code: string; message?: string }>('/api/profile/password', values);
-        if (res.ok) {
-          return { ok: true, code: res.data?.code, message: res.data?.message };
+        const res = (await window.ipcRenderer.invoke('profile:change-password', {
+          id: user.id,
+          oldPassword: values.oldPassword,
+          newPassword: values.newPassword,
+        })) as { ok?: boolean; code?: string; message?: string };
+        if (res?.ok) {
+          return { ok: true, message: res.message };
         }
-        setError(res.data?.message || 'updateFailed');
-        return { ok: false, code: res.data?.code, message: res.data?.message };
+        const msg = res?.code || 'updateFailed';
+        setError(msg);
+        return { ok: false, code: res?.code, message: msg };
       } catch (e) {
-        const msg = (e as Error)?.message || 'networkError';
+        const msg = (e as Error)?.message || 'localProfileError';
         setError(msg);
         return { ok: false, message: msg };
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [user?.id],
   );
 
   return { changePassword, loading, error };
-}
-
-// 邮箱验证
-export function useVerifyEmail() {
-  const [verifying, setVerifying] = useState(false);
-
-  const verify = useCallback(async (token: string): Promise<{
-    code: string;
-    message?: string;
-  }> => {
-    setVerifying(true);
-    try {
-      const res = await api.get<{ code: string; message?: string }>(
-        `/api/verify-email?token=${encodeURIComponent(token)}`,
-      );
-      return { code: res.data?.code || 'UNKNOWN', message: res.data?.message };
-    } catch (e) {
-      return { code: 'NETWORK_ERROR', message: (e as Error)?.message || 'networkError' };
-    } finally {
-      setVerifying(false);
-    }
-  }, []);
-
-  return { verify, verifying };
-}
-
-// 重新发送验证邮件
-export function useResendVerify() {
-  const [loading, setLoading] = useState(false);
-
-  const resend = useCallback(async (email: string): Promise<{
-    ok: boolean;
-    code?: string;
-    message?: string;
-  }> => {
-    setLoading(true);
-    try {
-      const res = await api.post<{ code: string; message?: string }>(
-        '/api/resend-verify',
-        { email },
-      );
-      if (res.ok) {
-        return { ok: true, code: res.data?.code, message: res.data?.message };
-      }
-      return { ok: false, code: res.data?.code, message: res.data?.message };
-    } catch (e) {
-      return { ok: false, code: 'NETWORK_ERROR', message: (e as Error)?.message || 'networkError' };
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  return { resend, loading };
 }

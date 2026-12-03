@@ -4,8 +4,9 @@
 // 重写自 img-library/openEDU/admin/main.py（PySide6 CDN Manager）。
 // 渲染层不直接触达文件系统或任意 URL，所有网络请求走主进程（不受 CSP / CORS 限制）。
 
-import { ipcMain, shell, net } from 'electron'
+import { shell, net } from 'electron'
 import fs from 'node:fs'
+import { registerAdminHandler } from '../../../../../electron/userProfiles'
 import path from 'node:path'
 
 import type { DataEntry, TextResult, ProbeResult, IpcResult } from '../dataTypes'
@@ -130,7 +131,7 @@ async function probeOnce(url: string): Promise<ProbeResult> {
 
 export function registerDataIpc() {
   // ─── 懒加载列目录（1GB 仓库不全量递归，展开到哪扫到哪）───
-  ipcMain.handle('data:list-dir', async (_e, rel: string): Promise<IpcResult<DataEntry[]>> => {
+  registerAdminHandler('data:list-dir', async (_e, rel: string): Promise<IpcResult<DataEntry[]>> => {
     const dir = safeResolve(rel)
     if (!dir) return { ok: false, error: 'invalidPath' }
     try {
@@ -166,7 +167,7 @@ export function registerDataIpc() {
   })
 
   // ─── 本地文本读取（截断保护 + 编码回退）───
-  ipcMain.handle('data:read-text', async (_e, rel: string): Promise<IpcResult<TextResult>> => {
+  registerAdminHandler('data:read-text', async (_e, rel: string): Promise<IpcResult<TextResult>> => {
     const file = safeResolve(rel)
     if (!file) return { ok: false, error: 'invalidPath' }
     try {
@@ -190,7 +191,7 @@ export function registerDataIpc() {
   })
 
   // ─── CDN 探测（GET + stream 验证，最多 3 次，与 Python 重试策略一致）───
-  ipcMain.handle('data:probe-cdn', async (_e, url: string): Promise<IpcResult<ProbeResult>> => {
+  registerAdminHandler('data:probe-cdn', async (_e, url: string): Promise<IpcResult<ProbeResult>> => {
     if (!isJsDelivrUrl(url)) return { ok: false, error: 'invalidUrl' }
     let last: ProbeResult = {
       ok: false, status: 0, size: 0, bytes: 0, ms: 0, message: 'unknownError',
@@ -217,7 +218,7 @@ export function registerDataIpc() {
   })
 
   // ─── 取远端文本（用于本地/CDN 内容比对；Chrome 网络栈自动处理 gzip/br）───
-  ipcMain.handle('data:fetch-cdn-text', async (_e, url: string): Promise<IpcResult<TextResult>> => {
+  registerAdminHandler('data:fetch-cdn-text', async (_e, url: string): Promise<IpcResult<TextResult>> => {
     if (!isJsDelivrUrl(url)) return { ok: false, error: 'invalidUrl' }
     try {
       const r = await fetchWithTimeout(
@@ -244,7 +245,7 @@ export function registerDataIpc() {
   // Python 版把整段 CDN URL 拼到 purge 后面（https://purge.jsdelivr.net/https://...），
   // 与 jsDelivr 官方 /gh/user/repo@branch/path 格式不符；这里先试标准格式，
   // 失败再兼容旧格式。
-  ipcMain.handle(
+  registerAdminHandler(
     'data:purge-cdn',
     async (_e, rel: string, cdnBase: string): Promise<IpcResult<{ status: number; url: string }>> => {
       const cdnUrl = `${cdnBase}/${CDN_PATH_PREFIX}/${encodeRel(rel)}`
@@ -269,7 +270,7 @@ export function registerDataIpc() {
   )
 
   // ─── 系统浏览器打开 CDN URL ───
-  ipcMain.handle('data:open-external', async (_e, url: string): Promise<IpcResult<null>> => {
+  registerAdminHandler('data:open-external', async (_e, url: string): Promise<IpcResult<null>> => {
     if (!isJsDelivrUrl(url)) return { ok: false, error: 'invalidUrl' }
     try {
       await shell.openExternal(url)

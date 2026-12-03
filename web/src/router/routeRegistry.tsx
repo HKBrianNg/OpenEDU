@@ -7,7 +7,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useLocale } from '../store/LocaleContext';
 import { useTabs } from '../store/TabContext';
-import { primaryMenu } from '../layouts/primaryMenu';
+import { canAccessRoute, primaryMenu, type AccessUser } from '../layouts/primaryMenu';
 import Category from '../pages/home/Category';
 import Home from '../pages/home/index';
 import NotFound from '../pages/NotFound';
@@ -166,8 +166,13 @@ const registry: Record<string, ReactNode> = {
 };
 
 /** 命中静态表就直接返回组件；顶层菜单路径落到分类卡片墙 */
-export function resolveRouteElement(route: string): ReactNode {
+export function resolveRouteElement(
+  route: string,
+  user: AccessUser,
+  isAuthenticated = Boolean(user),
+): ReactNode {
   const path = route.replace(/\/+$/, '') || '/';
+  if (!canAccessRoute(path, user, isAuthenticated)) return <NotFound />;
   if (registry[path]) return registry[path];
 
   const routePath = path.replace(/^\//, '');

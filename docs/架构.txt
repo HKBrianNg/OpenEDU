@@ -128,6 +128,15 @@ i18n：中 / 英（LocaleContext 切换）
   VITE_DATA_VERSION=5.2           .env.production 里；给 CDN URL 加 ?v=N 破缓存，
                                   同时是页脚显示的版本号
 
+桌面端（desktop/.env，本地文件，被 gitignore；离线模式）
+  PROFILE_LOCATION=               用户档案目录，里面直接放 <用户id>.json 和 .session.json
+                                  例：./userprofile → desktop/userprofile（已加入 .gitignore）
+                                  目录内：<id>.json / .session.json /
+                                          <id>.progress.json / <id>.calendar.json
+                                  未设置时回退 <dataRoot>/UserProfile
+                                  兼容 VITE_PROFILE_LOCATION 写法
+  VITE_LOCAL_DATA=                课程数据根目录；未配置时按 dataRoot.ts 自动探测/回退
+
 代理层（Pages 面板 → Settings → Environment variables）
   BACKEND_ORIGIN=                 转发目标；不设就用代码里的默认 worker 地址
                                   ← 将来换后台地址只改这里，不用改代码、不用重新构建

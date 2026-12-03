@@ -14,6 +14,7 @@ import { resolveAudioViaRenderer } from './audioResolver'
 import { startApiProxy } from './apiProxy'
 import { resolveDataRoot, configuredDataRoot, pickDataRoot } from './dataRoot'
 import { startCameraRelay, stopCameraRelay, registerCameraIpc } from './cameraRelay'
+import { registerUserProfileIpc } from './userProfiles'
 
 // ─── __dirname 与 env ───
 
@@ -152,6 +153,10 @@ app.whenReady().then(async () => {
     configured: configuredDataRoot(),
   }))
   ipcMain.handle('app:pick-data-root', () => pickDataRoot())
+
+  // ★ 本地用户档案：登录/注册/偏好读写 PROFILE_LOCATION 目录
+  //   未配置时回退 <dataRoot>/UserProfile
+  registerUserProfileIpc()
 
   /** 系统浏览器打开外部视频链接（播放器无法内嵌/网络不可达时降级用） */
   ipcMain.handle('app:open-external', async (_e, url: string) => {

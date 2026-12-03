@@ -13,7 +13,7 @@ import { useAuth } from '../store/AuthContext';
 import { useTabs } from '../store/TabContext';
 import { useTheme } from '../store/ThemeContext';
 import BackendHealthModal from '../components/BackendHealthModal';
-import { navLabel, parentRouteOf, primaryMenu } from './primaryMenu';
+import { filterMenuByAccess, navLabel, parentRouteOf, primaryMenu } from './primaryMenu';
 
 const { Header, Content } = Layout;
 
@@ -23,7 +23,7 @@ const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { t, locale, setLocale } = useLocale();
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   // 进入书本/音乐/游戏等子功能页时，页面会在这里登记一个「返回上一层」
   const { openTab } = useTabs();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -32,8 +32,7 @@ const MainLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
 
   // 单一菜单源：primaryMenu 与 desktop 结构一致。
   // roles 里只有 dashboard 需要登录；其余入口 guest/user 都能看。
-  const menuItems = primaryMenu
-    .filter((item) => !item.roles || item.roles.includes(user ? 'user' : 'guest'))
+  const menuItems = filterMenuByAccess(primaryMenu, user, isAuthenticated)
     .map((item) => ({
       key: item.route,
       label: (

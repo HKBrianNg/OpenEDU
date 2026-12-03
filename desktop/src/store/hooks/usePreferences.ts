@@ -1,19 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../utils/request';
 import { storage, STORAGE_KEYS } from '../../utils/storage';
 import { useAuth } from '../AuthContext';
+import type { UserPreference } from './useAuth';
 
 export interface Preferences {
   theme: string;
   language: string;
   notifications: { email: boolean; push: boolean; sms: boolean };
   privacy: { profile_public: boolean; show_email: boolean };
-}
-
-interface PrefResponse {
-  code: string;
-  message?: string;
-  data?: Preferences;
 }
 
 export interface UsePreferencesOptions {
@@ -26,7 +20,14 @@ export interface RefreshResult {
   message?: string;
 }
 
-// ─── localStorage 缓存：login 后拿一次，之后全走缓存 ───
+const DEFAULT_PREFERENCES: Preferences = {
+  theme: 'light',
+  language: 'zh-CN',
+  notifications: { email: false, push: false, sms: false },
+  privacy: { profile_public: false, show_email: false },
+};
+
+// ─── localStorage 缓存：登录时写入，之后优先走缓存 ───
 
 function readCache(): Preferences | null {
   return storage.get<Preferences>(STORAGE_KEYS.preferences);
@@ -40,90 +41,128 @@ function writeCache(value: Preferences | null) {
   }
 }
 
-// 模块级：并发去重。React.StrictMode（dev）会双调 effect，
-// 或任意两个组件同时挂载时，两次 refresh 必须共享同一个在飞请求，
-// 否则缓存还没写入就各发一次（这正是日志里出现两条 GET 的原因）。
-let inflightFetch: Promise<RefreshResult> | null = null;
+function withDefaults(value?: Partial<UserPreference> | null): Preferences {
+  const theme = value?.theme === 'dark' || value?.theme === 'light' ? value.theme : 'light';
+  const language = value?.language || 'zh-CN';
+  return {
+    theme,
+    language,
+    notifications: {
+      ...DEFAULT_PREFERENCES.notifications,
+      ...(value?.notifications || {}),
+    },
+    privacy: {
+      ...DEFAULT_PREFERENCES.privacy,
+      ...(value?.privacy || {}),
+    },
+  };
+}
 
-async function fetchOnce(): Promise<RefreshResult> {
+// 模块级并发去重：StrictMode 下两个组件同时 refresh 只读一次 JSON。
+let inflightFetch: Promise<RefreshResult> | null = null;
+let inflightUserId: string | null = null;
+
+async function fetchOnce(id: string): Promise<RefreshResult> {
   try {
-    const res = await api.get<PrefResponse>('/api/preferences');
-    if (res.ok) {
-      const next = res.data.data ?? null;
+    const res = (await window.ipcRenderer.invoke('profile:load-preference', { id })) as {
+      ok?: boolean;
+      code?: string;
+      data?: UserPreference;
+    };
+    if (res?.ok && res.data) {
+      const next = withDefaults(res.data);
       writeCache(next);
-      return { ok: true, data: next || undefined };
+      return { ok: true, data: next };
     }
-    return { ok: false, message: res.data?.message || 'fetchFailed' };
+    return { ok: false, message: res?.code || 'fetchFailed' };
   } catch (e) {
-    return { ok: false, message: (e as Error)?.message || 'networkError' };
+    return { ok: false, message: (e as Error)?.message || 'localProfileError' };
   } finally {
     inflightFetch = null;
+    inflightUserId = null;
   }
 }
 
 export function usePreferences(options: UsePreferencesOptions = {}) {
   const { autoLoad = true } = options;
-  const { isAuthenticated } = useAuth();
-  // 初值直接读缓存，避免 mount 时先渲染 null 再等 API
+  const { user, isAuthenticated } = useAuth();
   const [data, setData] = useState<Preferences | null>(() => readCache());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async (force = false): Promise<RefreshResult> => {
-    // 有缓存且非强制 → 不打 API，直接用缓存（应用生命周期内只拉一次）
-    if (!force) {
-      const cached = readCache();
-      if (cached) {
-        setData(cached);
-        return { ok: true, data: cached };
+  const refresh = useCallback(
+    async (force = false): Promise<RefreshResult> => {
+      if (!force) {
+        const cached = readCache();
+        if (cached) {
+          setData(cached);
+          return { ok: true, data: cached };
+        }
       }
-    }
-    setLoading(true);
-    setError(null);
-    // 并发调用共享同一个请求，避免 StrictMode 双 effect 各发一次
-    if (!inflightFetch) {
-      inflightFetch = fetchOnce();
-    }
-    try {
-      const result = await inflightFetch;
-      if (result.ok && result.data) {
-        setData(result.data);
-      } else if (!result.ok) {
-        setError(result.message || 'fetchFailed');
+      if (!user?.id) {
+        return { ok: false, message: 'noUser' };
       }
-      return result;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+
+      setLoading(true);
+      setError(null);
+      if (!inflightFetch || inflightUserId !== user.id) {
+        inflightUserId = user.id;
+        inflightFetch = fetchOnce(user.id);
+      }
+      try {
+        const result = await inflightFetch;
+        if (result.ok && result.data) {
+          setData(result.data);
+        } else if (!result.ok) {
+          setError(result.message || 'fetchFailed');
+        }
+        return result;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [user?.id],
+  );
 
   const save = useCallback(
     async (values: Preferences): Promise<{ ok: boolean; message?: string }> => {
+      if (!user?.id) {
+        return { ok: false, message: 'noUser' };
+      }
       setSaving(true);
       setError(null);
       try {
-        const res = await api.patch<PrefResponse>('/api/preferences', values);
-        if (res.ok) {
+        const res = (await window.ipcRenderer.invoke('profile:save-preference', {
+          id: user.id,
+          preference: {
+            language: values.language,
+            theme: values.theme,
+            notifications: values.notifications,
+            privacy: values.privacy,
+          },
+        })) as { ok?: boolean; code?: string; message?: string };
+        if (res?.ok) {
           setData(values);
           writeCache(values);
-          return { ok: true, message: res.data?.message };
+          return { ok: true, message: res.message };
         }
-        setError(res.data?.message || 'updateFailed');
-        return { ok: false, message: res.data?.message };
+        const msg = res?.code || 'updateFailed';
+        setError(msg);
+        return { ok: false, message: msg };
       } catch (e) {
-        const msg = (e as Error)?.message || 'networkError';
+        const msg = (e as Error)?.message || 'localProfileError';
         setError(msg);
         return { ok: false, message: msg };
       } finally {
         setSaving(false);
       }
     },
-    [],
+    [user?.id],
   );
 
   useEffect(() => {
-    // 只在登录后拉取（未登录不发请求）；已有缓存时 refresh 直接读缓存
+    // 登录后从当前用户 JSON 读取；缓存存在时 refresh 直接复用。
     if (autoLoad && isAuthenticated) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       refresh();

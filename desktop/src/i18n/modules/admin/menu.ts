@@ -19,6 +19,8 @@ export const zh = {
   'admin.menu.voice.desc': 'edge-tts 批量生成课程中英文朗读',
   'admin.menu.phone.title': '手机文件传输',
   'admin.menu.phone.desc': '手机选文件/照片传到电脑指定目录',
+  'admin.menu.oneDrive.title': 'OneDrive 资料',
+  'admin.menu.oneDrive.desc': '浏览本机 OneDrive 同步目录（只读）',
 };
 
 export const zhTW = {
@@ -40,6 +42,8 @@ export const zhTW = {
   'admin.menu.voice.desc': 'edge-tts 批次生成課程中英文朗讀',
   'admin.menu.phone.title': '手機檔案傳輸',
   'admin.menu.phone.desc': '手機選檔案/照片傳到電腦指定目錄',
+  'admin.menu.oneDrive.title': 'OneDrive 資料',
+  'admin.menu.oneDrive.desc': '瀏覽本機 OneDrive 同步目錄（唯讀）',
 };
 
 export const en = {
@@ -61,4 +65,6 @@ export const en = {
   'admin.menu.voice.desc': 'Generate course ZH/EN audio with edge-tts',
   'admin.menu.phone.title': 'Phone File Transfer',
   'admin.menu.phone.desc': 'Send files/photos from phone to a chosen PC directory',
+  'admin.menu.oneDrive.title': 'OneDrive Files',
+  'admin.menu.oneDrive.desc': 'Browse the local OneDrive sync folder (read-only)',
 };

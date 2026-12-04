@@ -11,6 +11,7 @@ import { zh as DataAdminZh, zhTW as DataAdminZhTW, en as DataAdminEn } from './D
 import { zh as VoiceAdminZh, zhTW as VoiceAdminZhTW, en as VoiceAdminEn } from './VoiceAdmin';
 import { zh as PhoneAdminZh, zhTW as PhoneAdminZhTW, en as PhoneAdminEn } from './PhoneAdmin';
 import { zh as PhoneCameraZh, zhTW as PhoneCameraZhTW, en as PhoneCameraEn } from './PhoneCamera';
+import { zh as OneDriveZh, zhTW as OneDriveZhTW, en as OneDriveEn } from './OneDriveBrowser';
 
 export const zh = {
   ...menuZh,
@@ -24,6 +25,7 @@ export const zh = {
   ...VoiceAdminZh,
   ...PhoneAdminZh,
   ...PhoneCameraZh,
+  ...OneDriveZh,
 };
 
 export const zhTW = {
@@ -38,6 +40,7 @@ export const zhTW = {
   ...VoiceAdminZhTW,
   ...PhoneAdminZhTW,
   ...PhoneCameraZhTW,
+  ...OneDriveZhTW,
 };
 
 export const en = {
@@ -52,4 +55,5 @@ export const en = {
   ...VoiceAdminEn,
   ...PhoneAdminEn,
   ...PhoneCameraEn,
+  ...OneDriveEn,
 };

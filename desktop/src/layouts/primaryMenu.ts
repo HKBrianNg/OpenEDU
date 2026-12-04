@@ -290,27 +290,6 @@ const menuList: MenuItem[] = [
     roles: ['admin'],
     children: [
       {
-        i18nPrefix: 'sub.admin.dbTest',
-        icon: '🗄️',
-        cardGradient: 'linear-gradient(135deg, #3ee0c0, #14b89a)',
-        route: '/admin/dbtest',
-        roles: ['admin']
-      },
-      {
-        i18nPrefix: 'sub.admin.logs',
-        icon: '📜',
-        cardGradient: 'linear-gradient(135deg, #2ee6c8, #1cd0b0)',
-        route: '/admin/logs',
-        roles: ['admin']
-      },
-      {
-        i18nPrefix: 'sub.admin.users',
-        icon: '👥',
-        cardGradient: 'linear-gradient(135deg, #4ee8c8, #18c8a8)',
-        route: '/admin/users',
-        roles: ['admin']
-      },
-      {
         i18nPrefix: 'sub.admin.songs',
         icon: '🎵',
         cardGradient: 'linear-gradient(135deg, #5ee8d0, #1cd0b0)',
@@ -350,6 +329,43 @@ const menuList: MenuItem[] = [
         icon: '📱',
         cardGradient: 'linear-gradient(135deg, #69d2ff, #1c7fd6)',
         route: '/admin/phone',
+        roles: ['admin']
+      },
+      {
+        i18nPrefix: 'sub.admin.oneDrive',
+        icon: '☁️',
+        cardGradient: 'linear-gradient(135deg, #7ec8ff, #0369a1)',
+        route: '/admin/onedrive',
+        roles: ['admin']
+      }
+    ]
+  },
+  {
+    i18nPrefix: 'card.webAdmin',
+    icon: '🌐',
+    cardGradient: 'linear-gradient(135deg, #6ec8f7, #2f80ed)',
+    route: '/admin/web',
+    roles: ['admin'],
+    children: [
+      {
+        i18nPrefix: 'sub.admin.dbTest',
+        icon: '🗄️',
+        cardGradient: 'linear-gradient(135deg, #3ee0c0, #14b89a)',
+        route: '/admin/dbtest',
+        roles: ['admin']
+      },
+      {
+        i18nPrefix: 'sub.admin.logs',
+        icon: '📜',
+        cardGradient: 'linear-gradient(135deg, #2ee6c8, #1cd0b0)',
+        route: '/admin/logs',
+        roles: ['admin']
+      },
+      {
+        i18nPrefix: 'sub.admin.users',
+        icon: '👥',
+        cardGradient: 'linear-gradient(135deg, #4ee8c8, #18c8a8)',
+        route: '/admin/users',
         roles: ['admin']
       }
     ]

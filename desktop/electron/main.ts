@@ -3,6 +3,7 @@ import { app, BrowserWindow, Menu, session, ipcMain, shell } from 'electron'
 import type * as Electron from 'electron'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
+import fs from 'node:fs'
 import dotenv from 'dotenv'
 
 import { registerSongIpc, configureSongIpc } from '../src/pages/admin/SongsAdmin/components/songIpc'
@@ -15,13 +16,21 @@ import { startApiProxy } from './apiProxy'
 import { resolveDataRoot, configuredDataRoot, pickDataRoot } from './dataRoot'
 import { startCameraRelay, stopCameraRelay, registerCameraIpc } from './cameraRelay'
 import { registerUserProfileIpc } from './userProfiles'
+import { registerOneDriveIpc } from './onedrive'
 
 // ─── __dirname 与 env ───
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
-dotenv.config({ path: join(__dirname, '../.env') })
+// dev: desktop/.env；打包版：.env 被放进 asar，优先从 app path / resources 读取
+const ENV_CANDIDATES = [
+  join(__dirname, '../.env'),
+  join(app.getAppPath(), '.env'),
+  join(process.resourcesPath, '.env'),
+]
+const ENV_PATH = ENV_CANDIDATES.find((p) => fs.existsSync(p))
+if (ENV_PATH) dotenv.config({ path: ENV_PATH })
 
 // ─── 开发实例独立 userData ───
 // 打包版 productName=OpenEDU → %APPDATA%/OpenEDU；dev 默认同名同目录。
@@ -75,9 +84,9 @@ function createWindow() {
   }
 
   mainWindow = new BrowserWindow({
-    width: 1200,
+    width: 1440,
     height: 720,
-    minWidth: 1200,
+    minWidth: 1360,
     minHeight: 620,
     roundedCorners: true,
     webPreferences: {
@@ -157,6 +166,9 @@ app.whenReady().then(async () => {
   // ★ 本地用户档案：登录/注册/偏好读写 PROFILE_LOCATION 目录
   //   未配置时回退 <dataRoot>/UserProfile
   registerUserProfileIpc()
+
+  // ★ OneDrive 本地同步目录浏览（只读，路径限制在 ONEDRIVE_ROOT 内）
+  registerOneDriveIpc()
 
   /** 系统浏览器打开外部视频链接（播放器无法内嵌/网络不可达时降级用） */
   ipcMain.handle('app:open-external', async (_e, url: string) => {

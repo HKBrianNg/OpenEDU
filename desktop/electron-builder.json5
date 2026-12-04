@@ -8,6 +8,7 @@
     "output": "release/${version}"
   },
   "files": [
+    ".env",
     "dist",
     "dist-electron",
     "node_modules/msedge-tts/**",

@@ -42,12 +42,25 @@ function setDataRoot(p: string) {
   fs.writeFileSync(CONFIG_FILE, JSON.stringify({ root: p }, null, 2), 'utf8')
 }
 
+/** 支持 %USERPROFILE% / ~，避免打包版把开发机用户名写死 */
+function expandHomePath(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const home = app.getPath('home')
+  let raw = value.trim()
+  if (raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\')) {
+    raw = path.join(home, raw.slice(2))
+  }
+  raw = raw.replace(/%USERPROFILE%/gi, home).replace(/\$HOME/gi, home)
+  return path.resolve(raw)
+}
+
 export function resolveDataRoot(): string {
   const home = app.getPath('home')
   const driveRoot = path.parse(home).root // Windows: C:\  —— 仓库常在盘符根下的 Projects
   const candidates = [
-    process.env.VITE_LOCAL_DATA,
+    expandHomePath(process.env.VITE_LOCAL_DATA),
     configuredDataRoot(),
+    expandHomePath(path.join(home, 'OneDrive', 'OpenEDU', 'openEDU')),
     path.join(driveRoot, 'Projects', 'img-library', 'openEDU'),
     path.join(home, 'Projects', 'img-library', 'openEDU'),
     path.join(home, 'img-library', 'openEDU'),

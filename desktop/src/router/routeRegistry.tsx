@@ -38,6 +38,7 @@ import { ImageAdmin } from '../pages/admin/ImageAdmin';
 import { DataAdmin } from '../pages/admin/DataAdmin';
 import { VoiceAdmin } from '../pages/admin/VoiceAdmin';
 import { PhoneAdmin } from '../pages/admin/PhoneAdmin';
+import { OneDriveBrowser } from '../pages/admin/OneDriveBrowser';
 import { KindergartenBooks } from '../pages/books/KindergartenBooks';
 
 // 原路由表的静态映射（path 保持原样，含前导斜杠）
@@ -74,6 +75,7 @@ const registry: Record<string, ReactNode> = {
   '/admin/data': <DataAdmin />,
   '/admin/voice': <VoiceAdmin />,
   '/admin/phone': <PhoneAdmin />,
+  '/admin/onedrive': <OneDriveBrowser />,
 };
 
 /**

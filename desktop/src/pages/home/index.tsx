@@ -35,16 +35,18 @@ export function Home() {
           margin: '0 auto',
         }}
       >
-        {filterMenuByAccess(primaryMenu, user, isAuthenticated).map(item => (
-          <ModuleCard
-            key={item.route}
-            title={t(`home.${item.i18nPrefix}.title`)}
-            description={t(`home.${item.i18nPrefix}.desc`)}
-            gradient={item.cardGradient}
-            icon={<span style={{ fontSize: 40 }}>{item.icon}</span>}
-            route={item.route}
-          />
-        ))}
+        {filterMenuByAccess(primaryMenu, user, isAuthenticated)
+          .filter(item => !item.roles?.includes('admin') || (isAuthenticated && user?.role === 'admin'))
+          .map(item => (
+            <ModuleCard
+              key={item.route}
+              title={t(`home.${item.i18nPrefix}.title`)}
+              description={t(`home.${item.i18nPrefix}.desc`)}
+              gradient={item.cardGradient}
+              icon={<span style={{ fontSize: 40 }}>{item.icon}</span>}
+              route={item.route}
+            />
+          ))}
       </div>
     </div>
   );

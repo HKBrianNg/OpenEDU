@@ -16,6 +16,7 @@ export const zh = {
   'books.kindergarten.zhReadNormal': '中文读音：普通话',
   'books.kindergarten.zhReadYue': '中文读音：粤语',
   'books.kindergarten.zhReadTip': '切换中文读音（点书里的中文即按此朗读）',
+  'books.kindergarten.chapterUnit': '个课程',
 };
 
 export const zhTW = {
@@ -34,6 +35,7 @@ export const zhTW = {
   'books.kindergarten.zhReadNormal': '中文讀音：國語',
   'books.kindergarten.zhReadYue': '中文讀音：粵語',
   'books.kindergarten.zhReadTip': '切換中文讀音（點書裡的中文即按此朗讀）',
+  'books.kindergarten.chapterUnit': '個課程',
 };
 
 export const en = {
@@ -52,4 +54,5 @@ export const en = {
   'books.kindergarten.zhReadNormal': 'Chinese reading: Mandarin',
   'books.kindergarten.zhReadYue': 'Chinese reading: Cantonese',
   'books.kindergarten.zhReadTip': 'Switch Chinese reading (tap Chinese text in the book to hear it)',
+  'books.kindergarten.chapterUnit': 'lessons',
 };

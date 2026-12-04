@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { Button, Card, Empty, Image, Spin, Typography } from 'antd';
+import { Button, Card, Empty, Image, Modal, Spin, Typography } from 'antd';
 import { useLocale } from '../../../store/LocaleContext';
 import {
   speak,
@@ -21,6 +21,7 @@ import {
   getCourseDataUrl,
 } from '../../../utils/coursePath';
 import { safeJsonFetch } from '../../../utils/safeFetch';
+import { chapterTheme, type ChapterTheme } from '../../science/KnowledgeBase/constants';
 import type { VoiceEntry } from '../../admin/VoiceAdmin/voiceTypes';
 
 interface BookPaths {
@@ -218,12 +219,344 @@ function SpeakText({
   );
 }
 
+/** 只让“幼稚园中文课程1”先选章节；其它书保持原来的整本阅读 */
+function usesChapterPicker(book: BookInfo | null): boolean {
+  if (!book) return false;
+  const link = String(book.contentLink || '');
+  return (
+    link === '幼稚园中文课程1.json' ||
+    link === '幼稚园中文课程1' ||
+    book.name === '幼稚园中文课程1'
+  );
+}
+
+/** 类似科学知识库的章节卡片首页：只展示目录，不预加载章节正文（正文已随整本书加载） */
+function ChapterPicker({
+  content,
+  onSelect,
+  imageUrl,
+}: {
+  content: BookContent;
+  onSelect: (index: number) => void;
+  imageUrl: (link: string) => string | undefined;
+}) {
+  const { t } = useLocale();
+  const [hovered, setHovered] = useState<number | null>(null);
+  const chapters = content.chapters || [];
+
+  return (
+    <div style={{ padding: '8px 0 24px' }}>
+      <div style={{ textAlign: 'center', marginBottom: 28 }}>
+        <Title level={2} style={{ marginBottom: 4 }}>
+          {content.title || t('books.menu.kindergarten.title')}
+        </Title>
+        {content.titleEn && (
+          <Paragraph italic style={{ color: '#888', fontSize: 16, margin: 0 }}>
+            {content.titleEn}
+          </Paragraph>
+        )}
+        <Paragraph style={{ color: '#aaa', fontSize: 13, marginTop: 8, marginBottom: 0 }}>
+          {chapters.length} {t('books.kindergarten.chapterUnit') || '个课程'}
+        </Paragraph>
+      </div>
+
+      {chapters.length === 0 && <Empty description={t('books.kindergarten.noContent')} />}
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))',
+          gap: 18,
+        }}
+      >
+        {chapters.map((chapter, i) => {
+          const theme = chapterTheme(chapter.title?.zh || `chapter-${i}`, i);
+          const cover = imageUrls(chapter.imageLink)[0];
+          const url = cover ? imageUrl(cover) : undefined;
+          const isHover = hovered === i;
+          return (
+            <div
+              role="button"
+              tabIndex={0}
+              key={i}
+              onClick={() => onSelect(i)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(i);
+                }
+              }}
+              onMouseEnter={() => setHovered(i)}
+              onMouseLeave={() => setHovered(null)}
+              style={{
+                borderRadius: 20,
+                padding: '18px 16px',
+                cursor: 'pointer',
+                background: `linear-gradient(160deg, ${theme.soft} 0%, #ffffff 72%)`,
+                boxShadow: isHover
+                  ? `0 12px 26px ${theme.color}33`
+                  : '0 4px 14px rgba(0, 0, 0, 0.06)',
+                transform: isHover ? 'translateY(-4px)' : 'none',
+                transition: 'transform 0.18s ease, box-shadow 0.18s ease',
+                outline: 'none',
+              }}
+            >
+              <div
+                style={{
+                  height: 140,
+                  borderRadius: 14,
+                  overflow: 'hidden',
+                  background: theme.soft,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 12,
+                }}
+              >
+                {url ? (
+                  <Image src={url} alt={chapter.title?.zh || ''} width="100%" height={140} preview={false} style={{ objectFit: 'cover' }} />
+                ) : (
+                  <span style={{ fontSize: 48, lineHeight: 1 }}>{theme.icon}</span>
+                )}
+              </div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: theme.color, marginBottom: 2 }}>
+                {chapter.title?.zh || chapter.title?.en || `Chapter ${i + 1}`}
+              </div>
+              <div style={{ fontSize: 12, color: '#9aa0a6' }}>{chapter.title?.en || ''}</div>
+              <div style={{ marginTop: 10, fontSize: 12, color: '#888' }}>
+                📖 {(chapter.content || []).length}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type SpeakReadProps = {
+  text: string;
+  lang: SpeechLang;
+  speaking: boolean;
+  canSpeak: boolean;
+  onToggle: () => void;
+};
+
+type ChapterRowIndexes = {
+  top: number;
+  chapters: { top: number; items: number[] }[];
+};
+
+/** 知识库式详情弹窗：只展示当前章节内容，关闭后回到章节卡片 */
+function ChapterContentModal({
+  open,
+  chapter,
+  chapterIndex,
+  theme,
+  imageUrl,
+  readProps,
+  voiceEntryAt,
+  rowIndexes,
+  zhReadMode,
+  onToggleZhReadMode,
+  onClose,
+}: {
+  open: boolean;
+  chapter?: ContentChapter;
+  chapterIndex: number;
+  theme: ChapterTheme;
+  imageUrl: (link: string) => string | undefined;
+  readProps: (
+    key: string,
+    text: string,
+    lang: SpeechLang,
+    entry?: VoiceEntry,
+  ) => SpeakReadProps;
+  voiceEntryAt: (
+    index: number | undefined,
+    part: 'title' | 'content',
+  ) => VoiceEntry | undefined;
+  rowIndexes: ChapterRowIndexes | null;
+  zhReadMode: 'zh' | 'yue';
+  onToggleZhReadMode: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useLocale();
+  if (!chapter) return null;
+
+  const chapterRow = rowIndexes?.chapters[chapterIndex];
+  const chapterTitleEntry = voiceEntryAt(chapterRow?.top, 'title');
+  const chapterContentEntry = voiceEntryAt(chapterRow?.top, 'content');
+  const chapterTitleZh = chapter.title?.zh || chapter.title?.en || `Chapter ${chapterIndex + 1}`;
+  const prefix = `modal-${chapterIndex}`;
+
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      footer={null}
+      width="min(880px, 94vw)"
+      centered
+      destroyOnHidden
+      styles={{ body: { padding: 0, borderRadius: 20, overflow: 'hidden' } }}
+    >
+      <div style={{ maxHeight: '78vh', overflowY: 'auto' }}>
+        <div
+          style={{
+            background: theme.soft,
+            padding: '14px 24px 12px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: theme.color, fontWeight: 600, marginBottom: 4 }}>
+              {chapterIndex + 1}
+            </div>
+            <SpeakText
+              {...readProps(
+                `${prefix}-chapter-title`,
+                chapterTitleZh,
+                'zh-CN',
+                chapterTitleEntry,
+              )}
+              style={{ fontSize: 20, fontWeight: 700, color: '#222' }}
+            />
+            {chapter.title?.zh && chapter.title?.en && (
+              <SpeakText
+                {...readProps(
+                  `${prefix}-chapter-title-en`,
+                  chapter.title.en,
+                  'en-US',
+                  chapterTitleEntry,
+                )}
+                style={{ fontSize: 12, color: '#888' }}
+              />
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onToggleZhReadMode}
+            style={{
+              padding: '6px 16px',
+              fontSize: 13,
+              borderRadius: 99,
+              border: zhReadMode === 'yue' ? '1px solid #d3adf9' : '1px solid #e0e0e0',
+              background: zhReadMode === 'yue' ? '#f9f0ff' : '#fff',
+              color: zhReadMode === 'yue' ? '#722ed1' : theme.color,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+            title={t('books.kindergarten.zhReadTip')}
+          >
+            🎙{' '}
+            {zhReadMode === 'yue'
+              ? t('books.kindergarten.zhReadYue')
+              : t('books.kindergarten.zhReadNormal')}
+          </button>
+        </div>
+
+        <div style={{ padding: '14px 24px 20px' }}>
+          {chapter.description && (
+            <SpeakText
+              {...readProps(
+                `${prefix}-chapter-desc`,
+                displayText(chapter.description),
+                'zh-CN',
+                chapterContentEntry,
+              )}
+              style={{ fontSize: 14, lineHeight: 1.7, color: '#333', ...multilineStyle }}
+            />
+          )}
+          {chapter.descriptionEn && (
+            <SpeakText
+              {...readProps(
+                `${prefix}-chapter-desc-en`,
+                displayText(chapter.descriptionEn),
+                'en-US',
+                chapterContentEntry,
+              )}
+              style={{ fontSize: 13, lineHeight: 1.7, color: '#666', ...multilineStyle }}
+            />
+          )}
+          <ImageRow links={imageUrls(chapter.imageLink)} width={240} urlFor={imageUrl} />
+
+          {(chapter.content || []).map((item, ii) => {
+            const zh = displayText(item.content?.zh);
+            const en = displayText(item.content?.en);
+            const itemRow = rowIndexes?.chapters[chapterIndex]?.items[ii];
+            const itemTitleEntry = voiceEntryAt(itemRow, 'title');
+            const itemContentEntry = voiceEntryAt(itemRow, 'content');
+            const itemTitleZh = item.title?.zh || item.title?.en || '—';
+            return (
+              <div
+                key={ii}
+                style={{
+                  padding: '14px 0',
+                  borderTop: ii === 0 ? '1px solid #f0f0f0' : undefined,
+                }}
+              >
+                <SpeakText
+                  {...readProps(
+                    `${prefix}-${ii}-title`,
+                    itemTitleZh,
+                    'zh-CN',
+                    itemTitleEntry,
+                  )}
+                  style={{ fontSize: 15, fontWeight: 600, color: '#222' }}
+                />
+                {item.title?.zh && item.title?.en && (
+                  <SpeakText
+                    {...readProps(
+                      `${prefix}-${ii}-title-en`,
+                      item.title.en,
+                      'en-US',
+                      itemTitleEntry,
+                    )}
+                    style={{ fontSize: 12, color: '#999' }}
+                  />
+                )}
+                {zh && (
+                  <SpeakText
+                    {...readProps(`${prefix}-${ii}-zh`, zh, 'zh-CN', itemContentEntry)}
+                    style={{ fontSize: 15, lineHeight: 1.7, color: '#333', ...multilineStyle }}
+                  />
+                )}
+                {en && (
+                  <SpeakText
+                    {...readProps(`${prefix}-${ii}-en`, en, 'en-US', itemContentEntry)}
+                    style={{ fontSize: 14, lineHeight: 1.7, color: '#666', ...multilineStyle }}
+                  />
+                )}
+                <ImageRow
+                  links={imageUrls(item.content?.imageLink)}
+                  width={220}
+                  urlFor={imageUrl}
+                />
+              </div>
+            );
+          })}
+
+          {!chapter.description && (chapter.content || []).length === 0 && (
+            <Empty description={t('books.kindergarten.noContent')} />
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function KindergartenBooks() {
   const { t } = useLocale();
   const [books, setBooks] = useState<BookInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<BookInfo | null>(null);
+  /** 章节选择模式下当前打开的章节下标；null = 先看章节目录 */
+  const [activeChapter, setActiveChapter] = useState<number | null>(null);
   const [content, setContent] = useState<BookContent | null>(null);
   const [contentLoading, setContentLoading] = useState(false);
   const [contentError, setContentError] = useState<string | null>(null);
@@ -350,6 +683,7 @@ export function KindergartenBooks() {
       stopCurrent();
       const link = String(book.contentLink || '');
       setSelected(book);
+      setActiveChapter(null);
       setContent(null);
       setContentError(null);
       setBookPaths(null);
@@ -380,6 +714,7 @@ export function KindergartenBooks() {
   const back = useCallback(() => {
     stopCurrent();
     setSelected(null);
+    setActiveChapter(null);
     setContent(null);
     setContentError(null);
   }, [stopCurrent]);
@@ -441,6 +776,18 @@ export function KindergartenBooks() {
     setZhReadMode((m) => (m === 'zh' ? 'yue' : 'zh'));
   };
 
+  const chapterPicker = usesChapterPicker(selected);
+  // 课程1只保留章节卡片首页；章节内容走 Modal，不再切内页
+  const visibleChapters = chapterPicker
+    ? []
+    : (content?.chapters || []).map((chapter, index) => ({ chapter, index }));
+  const modalChapter =
+    chapterPicker && activeChapter !== null ? content?.chapters?.[activeChapter] : undefined;
+  const modalTheme = chapterTheme(
+    modalChapter?.title?.zh || `chapter-${activeChapter ?? 0}`,
+    activeChapter ?? 0,
+  );
+
   if (selected) {
     return (
       <div style={{ maxWidth: 920, margin: '0 auto', padding: '8px 16px 32px' }}>
@@ -456,27 +803,29 @@ export function KindergartenBooks() {
             {t('books.kindergarten.back')}
           </Button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* 中文读音切换：普通话 / 粤语，所有中文文字块共用 */}
-            <button
-              type="button"
-              onClick={toggleZhReadMode}
-              style={{
-                padding: '6px 16px',
-                fontSize: 13,
-                borderRadius: 99,
-                border: zhReadMode === 'yue' ? '1px solid #91caff' : '1px solid #d9d9d9',
-                background: zhReadMode === 'yue' ? '#e6f4ff' : '#fff',
-                color: zhReadMode === 'yue' ? '#0958d9' : '#333',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-              title={t('books.kindergarten.zhReadTip')}
-            >
-              🎙{' '}
-              {zhReadMode === 'yue'
-                ? t('books.kindergarten.zhReadYue')
-                : t('books.kindergarten.zhReadNormal')}
-            </button>
+            {/* 课程1的读音切换放在章节 Modal 内；其它书仍在页面头部 */}
+            {!chapterPicker && (
+              <button
+                type="button"
+                onClick={toggleZhReadMode}
+                style={{
+                  padding: '6px 16px',
+                  fontSize: 13,
+                  borderRadius: 99,
+                  border: zhReadMode === 'yue' ? '1px solid #91caff' : '1px solid #d9d9d9',
+                  background: zhReadMode === 'yue' ? '#e6f4ff' : '#fff',
+                  color: zhReadMode === 'yue' ? '#0958d9' : '#333',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+                title={t('books.kindergarten.zhReadTip')}
+              >
+                🎙{' '}
+                {zhReadMode === 'yue'
+                  ? t('books.kindergarten.zhReadYue')
+                  : t('books.kindergarten.zhReadNormal')}
+              </button>
+            )}
             <Button
               size="small"
               loading={contentLoading}
@@ -502,7 +851,18 @@ export function KindergartenBooks() {
           </div>
         )}
 
-        {content && (
+        {content && chapterPicker && (
+          <ChapterPicker
+            content={content}
+            onSelect={(index) => {
+              stopCurrent();
+              setActiveChapter(index);
+            }}
+            imageUrl={bookImageUrl}
+          />
+        )}
+
+        {content && !chapterPicker && (
           <>
             <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
               {/* 左：书名 + 目录，点一下朗读 */}
@@ -559,7 +919,7 @@ export function KindergartenBooks() {
             {(content.chapters?.length ?? 0) === 0 && (
               <Empty description={t('books.kindergarten.noContent')} />
             )}
-            {content.chapters?.map((chapter, ci) => {
+            {visibleChapters.map(({ chapter, index: ci }) => {
               const chapterRow = rowIndexes?.chapters[ci];
               const chapterTitleEntry = voiceEntryAt(chapterRow?.top, 'title');
               const chapterContentEntry = voiceEntryAt(chapterRow?.top, 'content');
@@ -705,6 +1065,25 @@ export function KindergartenBooks() {
               );
             })}
           </>
+        )}
+
+        {chapterPicker && (
+          <ChapterContentModal
+            open={activeChapter !== null}
+            chapter={modalChapter}
+            chapterIndex={activeChapter ?? 0}
+            theme={modalTheme}
+            imageUrl={bookImageUrl}
+            readProps={readProps}
+            voiceEntryAt={voiceEntryAt}
+            rowIndexes={rowIndexes}
+            zhReadMode={zhReadMode}
+            onToggleZhReadMode={toggleZhReadMode}
+            onClose={() => {
+              stopCurrent();
+              setActiveChapter(null);
+            }}
+          />
         )}
       </div>
     );

@@ -104,7 +104,17 @@ type ReleaseEntry = {
   description?: LocalizedText;
 };
 
-type ReleaseFile = { version?: string; releases?: ReleaseEntry[] };
+type DownloadEntry = {
+  platform?: string;
+  label?: LocalizedText;
+  url?: string;
+};
+
+type ReleaseFile = {
+  version?: string;
+  downloads?: DownloadEntry[];
+  releases?: ReleaseEntry[];
+};
 
 interface SystemInfoProps {
   /** Web 的 FeaturePage 包装层传入；桌面端自己处理 Tab。 */
@@ -130,6 +140,7 @@ function HistoryPanel() {
   const { locale, t } = useLocale();
   const dataVersion = import.meta.env.VITE_DATA_VERSION || '1';
   const [releases, setReleases] = useState<ReleaseEntry[]>([]);
+  const [downloads, setDownloads] = useState<DownloadEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -139,10 +150,15 @@ function HistoryPanel() {
       .then((data) => {
         if (cancelled) return;
         setReleases(Array.isArray(data?.releases) ? data.releases : []);
+        setDownloads(Array.isArray(data?.downloads) ? data.downloads : []);
         setError(false);
       })
       .catch(() => {
-        if (!cancelled) setError(true);
+        if (!cancelled) {
+          setReleases([]);
+          setDownloads([]);
+          setError(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -158,6 +174,11 @@ function HistoryPanel() {
     if (locale === 'zh-TW') return value.zhTW || value.zh || '';
     return value.zh || value.zhTW || value.en || '';
   };
+
+  const downloadButtons = downloads.filter(
+    (download): download is DownloadEntry & { url: string } =>
+      (!download.platform || download.platform === 'windows') && Boolean(download.url?.trim()),
+  );
 
   const items = releases.map((release, index) => ({
     key: `${release.version || 'release'}-${index}`,
@@ -180,6 +201,21 @@ function HistoryPanel() {
         <Text type="secondary">{t('about.history.currentVersion')}</Text>
         <Tag color="blue">v{dataVersion}</Tag>
       </Space>
+      {downloadButtons.length > 0 && (
+        <Space wrap style={{ marginBottom: 12 }}>
+          {downloadButtons.map((download, index) => (
+            <Button
+              key={`${download.platform || 'windows'}-${index}`}
+              type="primary"
+              href={download.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {pickText(download.label) || t('about.history.download')}
+            </Button>
+          ))}
+        </Space>
+      )}
       {loading ? (
         <Spin size="small" />
       ) : error ? (

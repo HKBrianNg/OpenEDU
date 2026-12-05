@@ -96,7 +96,7 @@ const langToGen: Record<SpeechLang, GenLang> = {
 /** 多层相对路径逐段编码；课程目录/文件名里有中文和空格 */
 function encodeRel(rel: string): string {
   return rel
-    .split('/')
+    .split(/[\\/]/)
     .filter(Boolean)
     .map((part) => encodeURIComponent(part))
     .join('/');

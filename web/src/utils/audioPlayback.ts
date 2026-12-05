@@ -3,7 +3,7 @@
 // VoiceAdmin 生成的音频（audio/.audio 目录）音质远好于系统 TTS：
 // 有 mp3 就直接播（playbackRate 支持「慢速重听」），404/加载失败自动回退 speak()。
 
-import { speak, type SpeakHandle, type SpeechLang } from './speech';
+import { speak, speechSupported, type SpeakHandle, type SpeechLang } from './speech';
 
 export interface Mp3FirstOptions {
   /** mp3 地址；不传或为空直接走 TTS */
@@ -39,6 +39,11 @@ export function playMp3OrSpeak(options: Mp3FirstOptions): SpeakHandle {
   const fallback = () => {
     if (fellBack) return;
     fellBack = true;
+    // mp3 加载失败且浏览器不支持 TTS：没有后续播放，直接通知调用方清掉播放态
+    if (!speechSupported) {
+      options.onEnd?.();
+      return;
+    }
     handle = speak({
       text: options.text,
       lang: options.lang,

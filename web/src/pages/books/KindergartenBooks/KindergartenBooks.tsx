@@ -460,6 +460,17 @@ function usesChapterPicker(book: BookInfo | null): boolean {
   );
 }
 
+/** 幼稚园歌曲：直接用 audio/ 目录里用户提供的 mp3，不看 .audio.json 的生成标记 */
+function usesProvidedAudio(book: BookInfo | null): boolean {
+  if (!book) return false;
+  const link = String(book.contentLink || '');
+  return (
+    link === '幼稚园歌曲.json' ||
+    link === '幼稚园歌曲' ||
+    book.name === '幼稚园歌曲'
+  );
+}
+
 type SpeakReadProps = {
   text: string;
   lang: SpeechLang;
@@ -926,8 +937,9 @@ export function KindergartenBooks({ onExit }: KindergartenBooksProps) {
       : voiceEntries.find((entry) => entry.index === index && entry.part === part);
 
   const audioUrlFor = (entry: BookVoiceEntry | undefined, lang: SpeechLang): string | undefined => {
+    if (!entry || !bookPaths) return undefined;
     const gen = langToGen[lang];
-    if (!entry || !entryReady(entry, gen) || !bookPaths) return undefined;
+    if (!usesProvidedAudio(selected) && !entryReady(entry, gen)) return undefined;
     return withCacheBust(assetUrl(`${bookPaths.audioDir}/${entry.slug}_${gen}.mp3`));
   };
 

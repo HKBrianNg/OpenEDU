@@ -233,6 +233,17 @@ function usesChapterPicker(book: BookInfo | null): boolean {
   );
 }
 
+/** 幼稚园歌曲：直接用 audio/ 目录里用户提供的 mp3，不看 .audio.json 的生成标记 */
+function usesProvidedAudio(book: BookInfo | null): boolean {
+  if (!book) return false;
+  const link = String(book.contentLink || '');
+  return (
+    link === '幼稚园歌曲.json' ||
+    link === '幼稚园歌曲' ||
+    book.name === '幼稚园歌曲'
+  );
+}
+
 /** 类似科学知识库的章节卡片首页：只展示目录，不预加载章节正文（正文已随整本书加载） */
 function ChapterPicker({
   content,
@@ -754,9 +765,10 @@ export function KindergartenBooks() {
 
   /** 有 mp3 且 VoiceAdmin 标记生成成功时，URL 指向新的课程 audio 目录 */
   const audioUrlFor = (entry: VoiceEntry | undefined, lang: SpeechLang): string | undefined => {
+    if (!entry || !bookPaths?.audioDir) return undefined;
     const gen = langToGen[lang];
-    if (!entryReady(entry, gen) || !bookPaths?.audioDir) return undefined;
-    return dataRootUrl(`${bookPaths.audioDir}/${entry!.slug}_${gen}.mp3`);
+    if (!usesProvidedAudio(selected) && !entryReady(entry, gen)) return undefined;
+    return dataRootUrl(`${bookPaths.audioDir}/${entry.slug}_${gen}.mp3`);
   };
 
   const readProps = (key: string, text: string, lang: SpeechLang, entry?: VoiceEntry) => {

@@ -52,5 +52,6 @@
   - 新增 Web / Desktop 同步流程：先 desktop，验证通过再 web，完成后更新本节。
   - 系统介绍页改为 3 个 Tab：系统介绍 / 功能列表 / 软件更新历史；功能列表默认收起，`/about/features` 直达时自动打开功能列表 Tab。
   - 软件更新历史改为可折叠条目，当前版本从 `VITE_DATA_VERSION` 读取并显示。
-  - `VITE_DATA_VERSION` 改为 1.0；更新历史内容移入 `img-library/openEDU/Release/release.json`（Web / Desktop 共用），只保留「系统初始版」。
+  - `VITE_DATA_VERSION` 改为 1.0.0；更新历史内容移入 `img-library/openEDU/Release/release.json`（Web / Desktop 共用），只保留「系统初始版」。
   - 软件更新历史支持从 `release.json` 的 `downloads[]` 读取下载地址；Web / Desktop 显示 GitHub Releases 下载按钮。当前 `url` 指向 Releases 页面，正式上传安装包后再改为固定资产链接。
+  - `electron-builder` 要求完整三段式版本号，桌面端 Release 使用 `1.0.0`，GitHub tag 建议使用 `v1.0.0`。

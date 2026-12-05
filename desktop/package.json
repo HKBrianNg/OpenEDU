@@ -1,7 +1,7 @@
 {
   "name": "OpenEDU-desktop",
   "private": true,
-  "version": "1.0",
+  "version": "1.0.0",
   "productName": "OpenEDU",
   "description": "OpenEDU desktop application",
   "author": {

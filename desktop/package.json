@@ -1,9 +1,9 @@
 {
   "name": "OpenEDU-desktop",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0",
   "productName": "OpenEDU",
-  "description": "OpenEDU desktop application built with React + TypeScript + Electron",
+  "description": "OpenEDU desktop application",
   "author": {
     "name": "Brian Ng"
   },

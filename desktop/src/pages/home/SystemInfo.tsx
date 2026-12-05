@@ -116,6 +116,16 @@ type ReleaseFile = {
   releases?: ReleaseEntry[];
 };
 
+/** 桌面端用主进程安全通道打开系统浏览器，避免 target="_blank" 被拦截。 */
+async function openExternalUrl(url: string): Promise<void> {
+  if (!url) return;
+  if (window.ipcRenderer) {
+    await window.ipcRenderer.invoke('app:open-external', url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 interface SystemInfoProps {
   /** Web 的 FeaturePage 包装层传入；桌面端自己处理 Tab。 */
   onExit?: () => void;
@@ -207,9 +217,7 @@ function HistoryPanel() {
             <Button
               key={`${download.platform || 'windows'}-${index}`}
               type="primary"
-              href={download.url}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={() => void openExternalUrl(download.url)}
             >
               {pickText(download.label) || t('about.history.download')}
             </Button>

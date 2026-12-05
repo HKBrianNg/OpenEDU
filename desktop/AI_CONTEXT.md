@@ -55,3 +55,4 @@
   - `VITE_DATA_VERSION` 改为 1.0.0；更新历史内容移入 `img-library/openEDU/Release/release.json`（Web / Desktop 共用），只保留「系统初始版」。
   - 软件更新历史支持从 `release.json` 的 `downloads[]` 读取下载地址；Web / Desktop 显示 GitHub Releases 下载按钮。当前 `url` 指向 Releases 页面，正式上传安装包后再改为固定资产链接。
   - `electron-builder` 要求完整三段式版本号，桌面端 Release 使用 `1.0.0`，GitHub tag 建议使用 `v1.0.0`。
+  - 桌面端下载按钮改用 `app:open-external` 通过系统浏览器打开，避免 `target="_blank"` 触发 `about:blank#blocked` 或弹出窗口拦截。

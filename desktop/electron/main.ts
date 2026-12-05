@@ -51,9 +51,14 @@ const shouldBlockTracking = process.env.BLOCK_YOUTUBE_TRACKING === 'true'
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns')
 // 本地课程数据根目录（<root>/<courseId>/data.json）：
 // img-library/openEDU 仓库约 1GB，不打包进安装包；由 dataRoot.ts 解析
-// （.env 环境变量 > 设置里选过的目录 > 自动探测本机仓库 > 可写回退目录）
+// （dev 优先项目旁 img-library；打包版：.env 环境变量 > 用户配置 > 自动探测 > 回退）
 const LOCAL_DATA_ROOT = resolveDataRoot()
-console.log('[dataRoot]', LOCAL_DATA_ROOT, configuredDataRoot() ? '(user configured)' : '(auto detected)')
+console.log(
+  '[dataRoot]',
+  LOCAL_DATA_ROOT,
+  app.isPackaged ? '(packaged)' : '(dev)',
+  configuredDataRoot() === LOCAL_DATA_ROOT ? '(user configured)' : '(auto detected)',
+)
 
 // ─── 主窗口 ───
 

@@ -176,7 +176,7 @@ function SpeakText({
   canSpeak?: boolean;
 }) {
   const { t } = useLocale();
-  const interactive = canSpeak ?? speechSupported;
+  const interactive = (canSpeak ?? speechSupported) && String(text || '').trim().length > 0;
   const shared = {
     role: 'button',
     tabIndex: 0,
@@ -219,14 +219,17 @@ function SpeakText({
   );
 }
 
-/** 只让“幼稚园中文课程1”先选章节；其它书保持原来的整本阅读 */
+/** 课程1与歌曲都走章节卡片 + Modal；其它书保持原来的整本阅读 */
 function usesChapterPicker(book: BookInfo | null): boolean {
   if (!book) return false;
   const link = String(book.contentLink || '');
   return (
     link === '幼稚园中文课程1.json' ||
     link === '幼稚园中文课程1' ||
-    book.name === '幼稚园中文课程1'
+    book.name === '幼稚园中文课程1' ||
+    link === '幼稚园歌曲.json' ||
+    link === '幼稚园歌曲' ||
+    book.name === '幼稚园歌曲'
   );
 }
 

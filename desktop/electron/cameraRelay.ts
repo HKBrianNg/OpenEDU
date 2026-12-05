@@ -17,6 +17,7 @@
 
 import { app, dialog, ipcMain, nativeImage, shell, type WebContents } from 'electron'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -523,7 +524,7 @@ function handlePhoneUpload(req: IncomingMessage, res: ServerResponse) {
     rawName = decodeURIComponent(String(req.headers['x-filename'] || ''))
   } catch { /* noop */ }
   const safe = (rawName || 'file').replace(/[\\/:*?"<>|]/g, '_').slice(-180) || 'file'
-  const dest = path.join(getPhoneSaveDir(), `${Date.now()}-${safe}`)
+  const dest = path.join(getPhoneSaveDir(), `${Date.now()}-${randomUUID()}-${safe}`)
   const out = fs.createWriteStream(dest)
   let size = 0
   let done = false
@@ -550,7 +551,7 @@ function handlePhoneUpload(req: IncomingMessage, res: ServerResponse) {
   req.on('error', () => finish('upload aborted'))
 }
 
-/* ---------- OCR（拍摄画面文字识别：Windows 系统 WinRT 引擎，简/繁/英） ---------- */
+/* ---------- OCR（拍摄画面文字识别：Tesseract 优先，Windows WinRT 备用；简/繁/英） ---------- */
 
 const OCR_LANG_RE = /^(chi_sim|chi_tra|eng)(\+(chi_sim|chi_tra|eng))*$/
 
@@ -559,6 +560,137 @@ function winOcrLangTag(lang: string): string {
   if (lang.startsWith('chi_tra')) return 'zh-TW'
   if (lang.startsWith('chi_sim')) return 'zh-CN'
   return 'en-US'
+}
+
+/** Tesseract 语言包：复杂中文优先用繁体，英文始终一起加载 */
+function tessLang(lang: string): string {
+  if (lang.startsWith('chi_tra')) return 'chi_tra+eng'
+  if (lang.startsWith('chi_sim')) return 'chi_sim+eng'
+  return 'eng'
+}
+
+/** 找 Tesseract：环境变量 > 常见安装路径 > PATH（找不到时返回 'tesseract' 让 execFile 试） */
+function tesseractExe(): string {
+  const envPath = String(process.env.TESSERACT_PATH || '').trim()
+  if (envPath && fs.existsSync(envPath)) return envPath
+  for (const p of [
+    'C:\\Program Files\\Tesseract-OCR\\tesseract.exe',
+    'C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe',
+  ]) {
+    if (fs.existsSync(p)) return p
+  }
+  return 'tesseract'
+}
+
+/** 候选文本打分：中文/英文/数字/标点越多、乱码符号越少，越可能是正文 */
+function ocrScore(text: string): number {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const cjk = (text.match(/[\u3400-\u9fff]/g) || []).length
+  const alnum = (text.match(/[A-Za-z0-9]/g) || []).length
+  const punct = (text.match(/[，。！？、：；,.!?;:'"“”‘’]/g) || []).length
+  const noise = (text.match(/[|\\\/{}\[\]<>~^_*#@+=]/g) || []).length
+  return cjk * 2 + alnum + punct * 2 + Math.min(lines.length, 10) * 2 - noise * 4
+}
+
+/** 去掉汉字/中文标点之间的 OCR 多余空格；英文单词、数字和换行保持原样 */
+function compactChineseSpaces(text: string): string {
+  return text
+    .replace(
+      /([\u3400-\u9fff\u3000-\u303f\uff00-\uffef\u2018\u2019\u201c\u201d])[ \t\u3000]+(?=[\u3400-\u9fff\u3000-\u303f\uff00-\uffef\u2018\u2019\u201c\u201d])/g,
+      '$1',
+    )
+    .replace(/\r\n/g, '\n')
+    .trim()
+}
+
+/** 这批课本里反复出现的固定短语误识别；只做整句精确替换，不动单字 */
+const OCR_PHRASE_FIXES: Array<[string | RegExp, string]> = [
+  ['刃插座', '小插座'],
+  ['刁插座', '小插座'],
+  ['小座，', '小插座，'],
+  ['洞翼藏羞電乖乖', '洞裏藏着電乖乖'],
+  ['洞裏藏電乖乖', '洞裏藏着電乖乖'],
+  [/藏[ \t]*[-–—][ \t]*看/g, '藏着'],
+  ['方月囡衣', '方腦袋'],
+  ['女王貝貝', '安全寶寶'],
+  ['一人人愛', '安全寶寶人人愛'],
+]
+
+/** OCR 输出归一化：先收中文空格，再按固定短语修正已知误识别 */
+function normalizeOcrText(text: string): string {
+  let out = compactChineseSpaces(text)
+  for (const [from, to] of OCR_PHRASE_FIXES) {
+    out = typeof from === 'string' ? out.split(from).join(to) : out.replace(from, to)
+  }
+  return out
+}
+
+/** 单次 Tesseract 识别；psm=6 适合整块文字，psm=11 适合分散的对话气泡 */
+function runTesseractOnce(
+  imgFile: string,
+  lang: string,
+  psm: string,
+): Promise<{ ok: boolean; text?: string; ms?: number; error?: string }> {
+  const start = Date.now()
+  return new Promise((resolve) => {
+    execFile(
+      tesseractExe(),
+      [
+        imgFile,
+        'stdout',
+        '-l',
+        tessLang(lang),
+        '--psm',
+        psm,
+        '--dpi',
+        '300',
+        '-c',
+        'preserve_interword_spaces=1',
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 60000,
+        windowsHide: true,
+        maxBuffer: 12 * 1024 * 1024,
+        env: { ...process.env },
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          resolve({ ok: false, error: String(stderr || err.message).slice(0, 300) })
+        } else {
+          resolve({
+            ok: true,
+            text: String(stdout || '').replace(/\r\n/g, '\n').trim(),
+            ms: Date.now() - start,
+          })
+        }
+      },
+    )
+  })
+}
+
+/** 离线 Tesseract OCR：先试整块版面，文字不够完整时再试分散版面，取打分最高者 */
+async function runTesseractOcr(
+  imgFile: string,
+  lang: string,
+): Promise<{ ok: boolean; text?: string; ms?: number; error?: string }> {
+  const start = Date.now()
+  const results: { text: string; psm: string }[] = []
+  let lastError = ''
+  for (const psm of ['6', '11']) {
+    const r = await runTesseractOnce(imgFile, lang, psm)
+    if (r.ok && String(r.text || '').trim()) {
+      const text = String(r.text || '').replace(/\r\n/g, '\n').trim()
+      results.push({ text, psm })
+      const lines = text.split('\n').filter((l) => l.trim()).length
+      if (lines >= 3 && ocrScore(text) >= 24) break
+    } else {
+      lastError = r.error || lastError
+    }
+  }
+  if (!results.length) return { ok: false, error: lastError || 'no text' }
+  results.sort((a, b) => ocrScore(b.text) - ocrScore(a.text))
+  return { ok: true, text: results[0].text, ms: Date.now() - start }
 }
 
 /**
@@ -587,6 +719,8 @@ function runWindowsOcr(imgFile: string, outFile: string, lang: string): Promise<
     "  $task.Result",
     "}",
     "$engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('" + tag + "'))",
+    "if(-not $engine){ $en=([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages|Where-Object{$_.LanguageTag -like 'en-*'}|Select-Object -First 1); if($en){ $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($en) } }",
+    "if(-not $engine){ $zh=([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages|Where-Object{$_.LanguageTag -like 'zh-*'}|Select-Object -First 1); if($zh){ $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($zh) } }",
     "if(-not $engine){ $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }",
     "if(-not $engine){ [System.IO.File]::WriteAllText('" + out + "','{\"ok\":false,\"error\":\"no ocr engine for language\"}',[System.Text.Encoding]::UTF8); exit }",
     "$file=Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('" + img + "')) ([Windows.Storage.StorageFile])",
@@ -651,7 +785,7 @@ export function registerCameraIpc(): void {
     return { ok: true, file }
   })
 
-  /* ---------- Windows OCR（系统自带 WinRT 引擎，备用对比） ---------- */
+  /* ---------- OCR（Tesseract 优先，失败或未安装时退回 Windows WinRT） ---------- */
 
   ipcMain.handle('camera:ocr-win', async (_e, dataUrl: string, lang: string) => {
     if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
@@ -667,11 +801,19 @@ export function registerCameraIpc(): void {
       const outFile = `${imgFile}.json`
       fs.writeFileSync(imgFile, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'))
       try {
+        const tess = await runTesseractOcr(imgFile, lang)
+        if (tess.ok && String(tess.text || '').trim()) {
+          return {
+            ok: true,
+            text: normalizeOcrText(String(tess.text || '')),
+            ms: tess.ms || 0,
+          }
+        }
         await runWindowsOcr(imgFile, outFile, lang)
         const raw = fs.readFileSync(outFile, 'utf-8').replace(/^\uFEFF/, '')
         const parsed = JSON.parse(raw) as { ok: boolean; text?: string; error?: string }
         if (!parsed.ok) return { error: parsed.error || 'windows ocr failed' }
-        return { ok: true, text: (parsed.text || '').replace(/\r\n/g, '\n').trim(), ms: 0 }
+        return { ok: true, text: normalizeOcrText(parsed.text || ''), ms: 0 }
       } finally {
         try { fs.unlinkSync(imgFile) } catch { /* noop */ }
         try { fs.unlinkSync(outFile) } catch { /* noop */ }
@@ -734,7 +876,82 @@ export function registerCameraIpc(): void {
     return { ok: true, kind: 'other' }
   })
 
-  /** 列表缩略图：图片生成 64px 小图（dataUrl，带缓存），非图片返回 null */
+  /** 读 JPEG 的 EXIF Orientation；浏览器会自动应用，nativeImage 不会，需要手动转正 */
+  function jpegOrientation(file: string): number {
+    try {
+      const b = fs.readFileSync(file)
+      if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return 1
+      let off = 2
+      while (off + 4 < b.length) {
+        if (b[off] !== 0xff) {
+          off++
+          continue
+        }
+        const marker = b[off + 1]
+        if (marker === 0xda || marker === 0xd9) break
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+          off += 2
+          continue
+        }
+        const len = b.readUInt16BE(off + 2)
+        if (len < 2) break
+        if (marker === 0xe1 && b.toString('ascii', off + 4, off + 8) === 'Exif') {
+          const tiff = off + 10
+          const endian = b.toString('ascii', tiff, tiff + 2)
+          if (endian !== 'II' && endian !== 'MM') return 1
+          const le = endian === 'II'
+          const u16 = (p: number) => (le ? b.readUInt16LE(p) : b.readUInt16BE(p))
+          const u32 = (p: number) => (le ? b.readUInt32LE(p) : b.readUInt32BE(p))
+          const ifd = u32(tiff + 4)
+          const count = u16(tiff + ifd)
+          for (let i = 0; i < count; i++) {
+            const entry = tiff + ifd + 2 + i * 12
+            if (u16(entry) === 0x0112) return u16(entry + 8)
+          }
+        }
+        off += 2 + len
+      }
+    } catch { /* noop */ }
+    return 1
+  }
+
+  /** 按 EXIF 角度重排 BGRA 位图；nativeImage 没有 rotate()，只能自己转 */
+  function rotateBitmap(
+    buf: Buffer,
+    w: number,
+    h: number,
+    orientation: number,
+  ): { buf: Buffer; w: number; h: number } {
+    if (orientation !== 3 && orientation !== 6 && orientation !== 8) return { buf, w, h }
+    const out = Buffer.allocUnsafe(buf.length)
+    const nw = orientation === 6 || orientation === 8 ? h : w
+    const nh = orientation === 6 || orientation === 8 ? w : h
+    for (let y = 0; y < nh; y++) {
+      for (let x = 0; x < nw; x++) {
+        let sx: number;
+        let sy: number;
+        if (orientation === 6) {
+          sx = y;
+          sy = h - 1 - x;
+        } else if (orientation === 8) {
+          sx = w - 1 - y;
+          sy = x;
+        } else {
+          sx = w - 1 - x;
+          sy = h - 1 - y;
+        }
+        const src = (sy * w + sx) * 4;
+        const dst = (y * nw + x) * 4;
+        out[dst] = buf[src];
+        out[dst + 1] = buf[src + 1];
+        out[dst + 2] = buf[src + 2];
+        out[dst + 3] = buf[src + 3];
+      }
+    }
+    return { buf: out, w: nw, h: nh }
+  }
+
+  /** 列表缩略图：图片按长边 320px 生成并应用 EXIF 方向（dataUrl，带缓存），非图片返回 null */
   const thumbCache = new Map<string, string>()
   ipcMain.handle('phone:get-thumb', (_e, file: string) => {
     if (typeof file !== 'string' || !file) return null
@@ -748,7 +965,18 @@ export function registerCameraIpc(): void {
         thumbCache.set(file, '')
         return null
       }
-      const dataUrl = img.resize({ width: 160, quality: 'good' }).toDataURL()
+      const size = img.getSize()
+      const small =
+        size.width >= size.height
+          ? img.resize({ width: 320, quality: 'good' })
+          : img.resize({ height: 320, quality: 'good' })
+      const ss = small.getSize()
+      const rotated = rotateBitmap(small.toBitmap(), ss.width, ss.height, jpegOrientation(file))
+      const finalImg =
+        rotated.w === ss.width && rotated.h === ss.height
+          ? small
+          : nativeImage.createFromBitmap(rotated.buf, { width: rotated.w, height: rotated.h })
+      const dataUrl = finalImg.toDataURL()
       thumbCache.set(file, dataUrl)
       return dataUrl
     } catch {

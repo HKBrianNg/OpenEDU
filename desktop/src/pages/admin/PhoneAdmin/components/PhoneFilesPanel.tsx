@@ -4,12 +4,13 @@
 //   左侧 —— 保存目录里的文件列表（手机发来的文件也在这里），勾选若干图片做文字攫取
 //   右侧 —— 课程库编辑器：
 //     📚 书下拉框 —— 显示 img-library/openEDU/Books/data.json 里定义的书（chapters）
-//     Tab「content JSON」 —— 所选书 contentLink 对应的 JSON（可编辑），OCR 提取结果也先进这里
+//     Tab「content JSON」 —— 所选书 contentLink 对应的 JSON（可编辑）
 //     Tab「data.json」 —— 直接编辑书目录并保存
-// OCR 走主进程 tesseract（camera:ocr-win），翻译走免费在线端点（phone:translate）。
+//     Tab「文字攫取」 —— OCR 原文（纯文本，保留英文/数字/换行，不写 JSON）
+// OCR 走主进程（camera:ocr-win，Tesseract 优先、Windows OCR 备用），翻译走免费在线端点（phone:translate）。
 
 import { useEffect, useRef, useState } from 'react';
-import { App, Button, Modal, Select, Space, Table, Tabs, Typography } from 'antd';
+import { App, Button, InputNumber, Modal, Select, Space, Table, Tabs, Typography } from 'antd';
 import { useLocale } from '../../../../store/LocaleContext';
 
 const { Text } = Typography;
@@ -41,74 +42,76 @@ type OcrResult = { ok: boolean; text?: string; error?: string; ms?: number };
 /** Books data.json 的书条目（IPC 返回字段沿用 chapters，文件里实际是 books） */
 type LibraryChapter = { name?: string; en?: string; icon?: string; contentLink?: string };
 
-/** 条目：title 留空，content.zh 放清洗后的中文，imageLink 记录来源图片 */
-type BookItem = {
-  title: { zh: string; en: string };
-  content: { zh: string; en: string; imageLink?: string };
-};
-
-/** 新 content JSON：顶层对象 + chapters[].content[] */
-type BookChapter = {
-  title: { zh: string; en: string };
-  imageLink?: string;
-  description?: string;
-  descriptionEn?: string;
-  content: BookItem[];
-};
-type BookContent = {
-  title: string;
-  titleEn?: string;
-  description?: string;
-  descriptionEn?: string;
-  imageLink?: string;
-  chapters: BookChapter[];
-};
-
-/** OCR 结果追加到内容末尾：新结构进最后一个 chapter，旧数组文件仍直接追加 */
-function appendBookItems(jsonText: string, newItems: BookItem[], bookTitle: string): string {
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    // 空文件或坏文件：按新结构重建
-  }
-  // 兼容尚未迁移的旧文件（顶层就是数组）
-  if (Array.isArray(parsed)) {
-    return JSON.stringify([...(parsed as BookItem[]), ...newItems], null, 2);
-  }
-  const book = (parsed && typeof parsed === 'object' ? parsed : {}) as Partial<BookContent>;
-  const chapters = Array.isArray(book.chapters) ? [...book.chapters] : [];
-  if (chapters.length) {
-    const last = chapters.length - 1;
-    chapters[last] = {
-      ...chapters[last],
-      content: [...(Array.isArray(chapters[last].content) ? chapters[last].content : []), ...newItems],
-    };
-    return JSON.stringify({ ...book, chapters }, null, 2);
-  }
-  return JSON.stringify(
-    {
-      ...book,
-      title: book.title || bookTitle,
-      chapters: [{ title: { zh: bookTitle, en: book.titleEn || '' }, content: newItems }],
-    },
-    null,
-    2,
-  );
-}
-
 const IMAGE_RE = /\.(png|jpe?g|webp|bmp)$/i;
 
-/** 清洗 OCR 中文：去换行（含字面 \n）、去英文数字和半角杂符号，拼成一整段 */
-function cleanZh(s: string): string {
-  return s
-    .replace(/\\n|\\r|[\r\n]+/g, '')
-    .replace(/[A-Za-z0-9]/g, '')
-    .replace(/[&_|<>{}\[\]~`"'/\\,;:!?()]/g, '')
-    .replace(/\s+/g, '')
-    .replace(/。{2,}/g, '。')
-    .replace(/，{2,}/g, '，')
-    .trim();
+/** OCR 前预处理：只做升采样，不改动颜色/亮度/方向，避免图像处理引入乱字 */
+function enhanceForOcr(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const nw = img.naturalWidth || 1;
+        const nh = img.naturalHeight || 1;
+        let scale = Math.min(2.5, Math.max(1, 2500 / nw));
+        const pixelScale = Math.sqrt(9_000_000 / Math.max(1, nw * nh));
+        if (pixelScale < scale) scale = pixelScale;
+        const w = Math.max(1, Math.round(nw * scale));
+        const h = Math.max(1, Math.round(nh * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+interface OcrRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 按归一化框选裁图，再交给 OCR 预处理；rect 用 0~1 相对坐标 */
+function cropDataUrl(dataUrl: string, rect: OcrRect): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const x = Math.max(0, Math.min(img.naturalWidth - 1, Math.round(rect.x * img.naturalWidth)));
+        const y = Math.max(0, Math.min(img.naturalHeight - 1, Math.round(rect.y * img.naturalHeight)));
+        const w = Math.max(1, Math.min(img.naturalWidth - x, Math.round(rect.w * img.naturalWidth)));
+        const h = Math.max(1, Math.min(img.naturalHeight - y, Math.round(rect.h * img.naturalHeight)));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 function fmtSize(n: number): string {
@@ -120,25 +123,35 @@ function fmtSize(n: number): string {
 
 export default function PhoneFilesPanel() {
   const { t } = useLocale();
-  const { message, modal } = App.useApp();
+  const { modal } = App.useApp();
 
   const [dirPath, setDirPath] = useState('');
   const [dirFiles, setDirFiles] = useState<PhoneFileEntry[]>([]);
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   /** OCR 语言档位（与相机面板一致） */
-  const [ocrLang, setOcrLang] = useState('chi_sim+eng');
+  const [ocrLang, setOcrLang] = useState('chi_tra+eng');
   const [extracting, setExtracting] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  /** 右侧编辑缓冲：content JSON（所选书的内容 / OCR 草稿）与 data.json（书目录） */
+  /** 右侧编辑缓冲：content JSON / data.json / 文字攫取结果（纯文本） */
   const [contentJson, setContentJson] = useState('');
   const [dataJson, setDataJson] = useState('');
+  const [extractedText, setExtractedText] = useState('');
   const [contentDirty, setContentDirty] = useState(false);
   const [dataDirty, setDataDirty] = useState(false);
   const [jsonFile, setJsonFile] = useState('');
-  /** 右侧当前视图：content JSON / data.json */
-  const [copyTab, setCopyTab] = useState<'content' | 'data'>('content');
+  /** 右侧当前视图：content JSON / data.json / 识别文字 */
+  const [copyTab, setCopyTab] = useState<'content' | 'data' | 'text'>('content');
   /** 放大编辑（全屏大框） */
   const [zoomOpen, setZoomOpen] = useState(false);
+  /** 框选识别区域：只作用于设置框选时勾选的那张图，0~1 相对坐标 */
+  const [crop, setCrop] = useState<{ file: string; rect: OcrRect } | null>(null);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropTarget, setCropTarget] = useState('');
+  const [cropImage, setCropImage] = useState('');
+  const [cropDraft, setCropDraft] = useState<OcrRect | null>(null);
+  const cropWrapRef = useRef<HTMLDivElement>(null);
+  const cropAnchorRef = useRef<{ x: number; y: number } | null>(null);
+  const cropDraggingRef = useRef(false);
 
   /** 课程库（img-library/openEDU/Books） */
   const [libraryDir, setLibraryDir] = useState('');
@@ -152,6 +165,9 @@ export default function PhoneFilesPanel() {
 
   /** 目录名做书名 / 导出文件名（如 D:\photos\Lesson-2 → Lesson-2） */
   const dirBase = (dirPath.split(/[\\/]/).filter(Boolean).pop() || 'ocr').replace(/[\\/:*?"<>|]/g, '');
+  const selectedImageCount = dirFiles.filter(
+    (f) => selectedKeys.includes(f.file) && IMAGE_RE.test(f.name),
+  ).length;
 
   const loadDir = async (dir?: string) => {
     const r = (await window.ipcRenderer.invoke('phone:list-dir', dir)) as
@@ -160,8 +176,6 @@ export default function PhoneFilesPanel() {
     if (r?.ok && r.dir) {
       setDirPath(r.dir);
       setDirFiles(r.files || []);
-    } else if (r?.error) {
-      message.error(r.error);
     }
   };
 
@@ -192,7 +206,6 @@ export default function PhoneFilesPanel() {
         if (list.some((f) => f.file === entry.file)) return list;
         return [entry, ...list];
       });
-      message.success(`${t('Phone.received')}: ${entry.name}`);
     };
     ipc.on('camera:phone-file', onFile);
     return () => {
@@ -226,9 +239,6 @@ export default function PhoneFilesPanel() {
     } | null;
     if (r?.ok && r.dir) {
       await loadDir(r.dir);
-      message.success(`${t('Phone.saveDir')}: ${r.dir}`);
-    } else if (r?.error) {
-      message.error(r.error);
     }
   };
 
@@ -244,10 +254,7 @@ export default function PhoneFilesPanel() {
     if (r?.ok) {
       setContentJson(r.json || '');
       setContentDirty(false);
-      message.success(`${t('Phone.bookLoaded')}: ${link}`);
     } else if (r?.error && r.error !== 'not found') {
-      // 真错误（路径/权限等）要显示出来，便于定位
-      message.error(r.error);
       setContentJson('');
       setContentDirty(false);
     } else {
@@ -277,15 +284,73 @@ export default function PhoneFilesPanel() {
     }
   };
 
-  /** 批量文字攫取：逐张图片 → 主进程 tesseract → 按 Books 课程结构生成（串行，避免占用过多内存） */
+  /** 打开框选：取第一张勾选图片的完整预览，拖动选择正文区域 */
+  const openCrop = async () => {
+    const target = dirFiles.find((f) => selectedKeys.includes(f.file) && IMAGE_RE.test(f.name));
+    if (!target) return;
+    const preview = (await window.ipcRenderer.invoke('phone:preview', target.file)) as PreviewResult | null;
+    if (!preview?.dataUrl) return;
+    setCrop(null);
+    setCropTarget(target.file);
+    setCropImage(preview.dataUrl);
+    setCropDraft(null);
+    setExtractedText('');
+    setCropOpen(true);
+  };
+
+  const cropPoint = (e: React.MouseEvent<HTMLDivElement>) => {
+    const box = cropWrapRef.current?.getBoundingClientRect();
+    if (!box || box.width === 0 || box.height === 0) return null;
+    return {
+      x: Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)),
+      y: Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)),
+    };
+  };
+  const onCropDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const p = cropPoint(e);
+    if (!p) return;
+    e.preventDefault();
+    cropDraggingRef.current = true;
+    cropAnchorRef.current = p;
+    setCropDraft({ x: p.x, y: p.y, w: 0, h: 0 });
+  };
+  const onCropMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const a = cropAnchorRef.current;
+    if (!cropDraggingRef.current || !a) return;
+    const p = cropPoint(e);
+    if (!p) return;
+    setCropDraft({
+      x: Math.min(a.x, p.x),
+      y: Math.min(a.y, p.y),
+      w: Math.abs(p.x - a.x),
+      h: Math.abs(p.y - a.y),
+    });
+  };
+  const onCropUp = () => {
+    cropDraggingRef.current = false;
+    cropAnchorRef.current = null;
+  };
+  /** 用百分比精确微调框选位置/大小 */
+  const setCropNumber = (key: keyof OcrRect, percent: number) => {
+    setCropDraft((d) => {
+      if (!d) return d;
+      const v = Math.max(0, Math.min(100, percent)) / 100;
+      const next = { ...d };
+      if (key === 'x') next.x = Math.min(v, 1 - d.w);
+      if (key === 'y') next.y = Math.min(v, 1 - d.h);
+      if (key === 'w') next.w = Math.max(0.02, Math.min(v, 1 - d.x));
+      if (key === 'h') next.h = Math.max(0.02, Math.min(v, 1 - d.y));
+      return next;
+    });
+  };
+
+  /** 批量文字攫取：逐张图片 OCR → 纯文字结果（不写 JSON） */
   const extractText = async () => {
     if (extracting) return;
     const picked = dirFiles.filter((f) => selectedKeys.includes(f.file) && IMAGE_RE.test(f.name));
-    if (!picked.length) {
-      message.warning(t('Phone.noImageSelected'));
-      return;
-    }
+    if (!picked.length) return;
     setExtracting(true);
+    setExtractedText('');
     setProgress({ done: 0, total: picked.length });
     const items: { file: string; name: string; text: string }[] = [];
     try {
@@ -297,26 +362,26 @@ export default function PhoneFilesPanel() {
           items.push({ file: f.file, name: f.name, text: '' });
           continue;
         }
-        const ocr = (await window.ipcRenderer.invoke('camera:ocr-win', preview.dataUrl, ocrLang)) as
+        const rect = crop && crop.file === f.file ? crop.rect : null;
+        const source = rect ? await cropDataUrl(preview.dataUrl, rect) : preview.dataUrl;
+        const enhanced = await enhanceForOcr(source);
+        const ocr = (await window.ipcRenderer.invoke('camera:ocr-win', enhanced, ocrLang)) as
           | OcrResult
           | null;
         items.push({ file: f.file, name: f.name, text: ocr?.ok ? ocr.text || '' : '' });
         setProgress({ done: i + 1, total: picked.length });
       }
 
-      // 新条目：title 留空，content.zh 清洗后的中文，imageLink 记录来源图片（英文留空待翻译）
-      const newItems: BookItem[] = items.map((it) => ({
-        title: { zh: '', en: '' },
-        content: { zh: cleanZh(it.text), en: '', imageLink: it.name },
-      }));
-
-      // 追加模式：新结构进最后一个 chapter 的 content，旧数组文件仍直接追加
-      setContentJson(appendBookItems(contentJson, newItems, dirBase));
-      setContentDirty(true);
-      setJsonFile('');
-      message.success(`${t('Phone.extractDone')} (${picked.length})`);
+      // 直接输出 OCR 原文，保留英文/数字/换行，不再清洗、不写 JSON
+      const text = items
+        .map((it) => `${it.name}\n${it.text || ''}`.trim())
+        .filter(Boolean)
+        .join('\n\n');
+      setExtractedText(text);
+      setCopyTab('text');
     } finally {
       setExtracting(false);
+      setCrop(null);
     }
   };
 
@@ -326,20 +391,14 @@ export default function PhoneFilesPanel() {
    *  data.json    —— 必须有课程库，写回 <dataRoot>/Books/data.json */
   const saveCurrentTab = async () => {
     if (copyTab === 'data') {
-      if (!libraryDir) {
-        message.warning(t('Phone.noLibrary'));
-        return;
-      }
+      if (!libraryDir) return;
       const r = (await window.ipcRenderer.invoke('phone:write-book-file', 'data', '', dataJson)) as
         | { ok: boolean; file?: string; error?: string }
         | null;
       if (r?.ok && r.file) {
         setDataDirty(false);
         setJsonFile(r.file);
-        message.success(`${t('Phone.jsonSaved')}: ${r.file}`);
         await window.ipcRenderer.invoke('phone:show-file', r.file);
-      } else {
-        message.error(r?.error || t('Phone.saveFail'));
       }
       return;
     }
@@ -351,10 +410,7 @@ export default function PhoneFilesPanel() {
       if (r?.ok && r.file) {
         setContentDirty(false);
         setJsonFile(r.file);
-        message.success(`${t('Phone.jsonSaved')}: ${r.file}`);
         await window.ipcRenderer.invoke('phone:show-file', r.file);
-      } else {
-        message.error(r?.error || t('Phone.saveFail'));
       }
       return;
     }
@@ -366,10 +422,7 @@ export default function PhoneFilesPanel() {
     })) as { ok: boolean; file?: string; error?: string } | null;
     if (r?.ok && r.file) {
       setJsonFile(r.file);
-      message.success(`${t('Phone.jsonSaved')}: ${r.file}`);
       await window.ipcRenderer.invoke('phone:show-file', r.file);
-    } else {
-      message.error(r?.error || t('Phone.saveFail'));
     }
   };
 
@@ -379,16 +432,16 @@ export default function PhoneFilesPanel() {
   const bookOptions = [
     ...chapters.map((c) => ({
       value: String(c.contentLink),
-      label: `${c.name || c.contentLink}${c.en ? ` / ${c.en}` : ''}`,
+      label: String(c.name || c.contentLink),
     })),
     ...(dirBase !== 'ocr' && !chapters.some((c) => c.contentLink === `${dirBase}.json`)
       ? [{ value: `${dirBase}.json`, label: `➕ ${t('Phone.newBook')} (${dirBase})` }]
       : []),
   ];
 
-  /** 保存按钮可用性：content tab 要有内容；data tab 要有课程库和内容 */
+  /** 保存按钮可用性：文字结果不需要保存 JSON；content/data tab 维持原规则 */
   const saveDisabled =
-    copyTab === 'data' ? !dataJson || !libraryDir : !contentJson;
+    copyTab === 'text' || (copyTab === 'data' ? !dataJson || !libraryDir : !contentJson);
 
   const editBoxStyle: React.CSSProperties = {
     margin: 0,
@@ -465,6 +518,14 @@ export default function PhoneFilesPanel() {
           />
           <Button
             size="small"
+            disabled={extracting || selectedImageCount !== 1}
+            onClick={() => void openCrop()}
+          >
+            {t('Phone.cropRegion')}
+            {crop && <span style={{ color: '#389e0d', marginLeft: 4 }}>●</span>}
+          </Button>
+          <Button
+            size="small"
             type="primary"
             loading={extracting}
             disabled={extracting || !imageCount}
@@ -507,9 +568,10 @@ export default function PhoneFilesPanel() {
                         src={thumb}
                         alt=""
                         style={{
-                          width: 88,
-                          height: 88,
-                          objectFit: 'cover',
+                          width: 220,
+                          height: 294,
+                          objectFit: 'contain',
+                          background: '#fafafa',
                           borderRadius: 6,
                           border: '1px solid #eee',
                           flexShrink: 0,
@@ -518,14 +580,14 @@ export default function PhoneFilesPanel() {
                     ) : (
                       <span
                         style={{
-                          width: 88,
-                          height: 88,
+                          width: 220,
+                          height: 294,
                           background: '#f5f5f5',
                           borderRadius: 6,
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontSize: 32,
+                          fontSize: 60,
                           flexShrink: 0,
                         }}
                       >
@@ -533,7 +595,15 @@ export default function PhoneFilesPanel() {
                       </span>
                     )}
                     <span
-                      style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer' }}
+                      style={{
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        cursor: 'pointer',
+                        fontSize: 16,
+                        fontWeight: 500,
+                        lineHeight: 1.4,
+                      }}
                       onClick={() => void openPath(r.file)}
                       title={t('Phone.openWithSystem')}
                     >
@@ -606,12 +676,12 @@ export default function PhoneFilesPanel() {
             ✅ {t('Phone.jsonSaved')}: {jsonFile}
           </div>
         )}
-        {/* 两个视图：content JSON（所选书内容 / OCR 草稿） / data.json（书目录，直接编辑） */}
+        {/* 三个视图：content JSON / data.json / 文字攫取结果（纯文本） */}
         <Tabs
           size="small"
           className="files-fill-tabs"
           activeKey={copyTab}
-          onChange={(k) => setCopyTab(k === 'data' ? 'data' : 'content')}
+          onChange={(k) => setCopyTab(k === 'text' ? 'text' : k === 'data' ? 'data' : 'content')}
           items={[
             {
               key: 'content',
@@ -660,9 +730,142 @@ export default function PhoneFilesPanel() {
                 />
               ),
             },
+            {
+              key: 'text',
+              label: <span>{t('Phone.extractTitle')}</span>,
+              children: (
+                <textarea
+                  value={extractedText}
+                  readOnly
+                  placeholder={t('Phone.extractTitle')}
+                  style={{ ...editBoxStyle, color: extractedText ? '#333' : '#999' }}
+                />
+              ),
+            },
           ]}
         />
       </div>
+
+      {/* 框选识别区域：拖动选正文，OCR 只处理框内内容 */}
+      <Modal
+        open={cropOpen}
+        onCancel={() => setCropOpen(false)}
+        title={t('Phone.cropTitle')}
+        width="min(1000px, 94vw)"
+        footer={[
+          <Button
+            key="clear"
+            onClick={() => {
+              setCrop(null);
+              setCropDraft(null);
+              setCropOpen(false);
+            }}
+          >
+            {t('Phone.cropClear')}
+          </Button>,
+          <Button key="cancel" onClick={() => setCropOpen(false)}>
+            {t('Phone.cancel')}
+          </Button>,
+          <Button
+            key="use"
+            type="primary"
+            disabled={!cropDraft || cropDraft.w < 0.02 || cropDraft.h < 0.02}
+            onClick={() => {
+              if (cropDraft) setCrop({ file: cropTarget, rect: cropDraft });
+              setCropOpen(false);
+            }}
+          >
+            {t('Phone.cropUse')}
+          </Button>,
+        ]}
+      >
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          {t('Phone.cropHint')}
+        </Text>
+        <Space wrap size="small" style={{ marginTop: 8 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>X%</Text>
+          <InputNumber
+            size="small"
+            min={0}
+            max={100}
+            step={1}
+            disabled={!cropDraft}
+            value={cropDraft ? Math.round(cropDraft.x * 100) : 0}
+            onChange={(v) => setCropNumber('x', Number(v ?? 0))}
+            style={{ width: 80 }}
+          />
+          <Text type="secondary" style={{ fontSize: 12 }}>Y%</Text>
+          <InputNumber
+            size="small"
+            min={0}
+            max={100}
+            step={1}
+            disabled={!cropDraft}
+            value={cropDraft ? Math.round(cropDraft.y * 100) : 0}
+            onChange={(v) => setCropNumber('y', Number(v ?? 0))}
+            style={{ width: 80 }}
+          />
+          <Text type="secondary" style={{ fontSize: 12 }}>W%</Text>
+          <InputNumber
+            size="small"
+            min={2}
+            max={100}
+            step={1}
+            disabled={!cropDraft}
+            value={cropDraft ? Math.round(cropDraft.w * 100) : 0}
+            onChange={(v) => setCropNumber('w', Number(v ?? 0))}
+            style={{ width: 80 }}
+          />
+          <Text type="secondary" style={{ fontSize: 12 }}>H%</Text>
+          <InputNumber
+            size="small"
+            min={2}
+            max={100}
+            step={1}
+            disabled={!cropDraft}
+            value={cropDraft ? Math.round(cropDraft.h * 100) : 0}
+            onChange={(v) => setCropNumber('h', Number(v ?? 0))}
+            style={{ width: 80 }}
+          />
+        </Space>
+        <div
+          ref={cropWrapRef}
+          onMouseDown={onCropDown}
+          onMouseMove={onCropMove}
+          onMouseUp={onCropUp}
+          onMouseLeave={onCropUp}
+          style={{
+            position: 'relative',
+            display: 'inline-block',
+            marginTop: 10,
+            lineHeight: 0,
+            cursor: 'crosshair',
+            userSelect: 'none',
+            maxWidth: '100%',
+          }}
+        >
+          <img
+            src={cropImage}
+            alt=""
+            draggable={false}
+            style={{ display: 'block', maxWidth: '100%', maxHeight: '60vh' }}
+          />
+          {cropDraft && cropDraft.w > 0 && cropDraft.h > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                left: `${cropDraft.x * 100}%`,
+                top: `${cropDraft.y * 100}%`,
+                width: `${cropDraft.w * 100}%`,
+                height: `${cropDraft.h * 100}%`,
+                border: '2px solid #1677ff',
+                background: 'rgba(22,119,255,0.18)',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+        </div>
+      </Modal>
 
       {/* 放大编辑：全屏大框，改的内容与小编辑框实时同步 */}
       <Modal
@@ -670,20 +873,27 @@ export default function PhoneFilesPanel() {
         onCancel={() => setZoomOpen(false)}
         footer={null}
         width="min(1100px, 92vw)"
-        title={`${t('Phone.zoomEdit')} — ${copyTab === 'content' ? t('Phone.tabContent') : t('Phone.tabData')}`}
+        title={`${t('Phone.zoomEdit')} — ${
+          copyTab === 'content'
+            ? t('Phone.tabContent')
+            : copyTab === 'data'
+            ? t('Phone.tabData')
+            : t('Phone.extractTitle')
+        }`}
       >
         <textarea
-          value={copyTab === 'content' ? contentJson : dataJson}
+          value={copyTab === 'content' ? contentJson : copyTab === 'data' ? dataJson : extractedText}
+          readOnly={copyTab === 'text'}
           onChange={(e) => {
             if (copyTab === 'content') {
               setContentJson(e.target.value);
               setContentDirty(true);
-            } else {
+            } else if (copyTab === 'data') {
               setDataJson(e.target.value);
               setDataDirty(true);
             }
           }}
-          spellCheck={false}
+          spellCheck={copyTab !== 'text'}
           style={{
             width: '100%',
             height: '70vh',

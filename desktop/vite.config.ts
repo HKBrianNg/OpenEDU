@@ -5,8 +5,9 @@ import fs from 'node:fs'
 import electron from 'vite-plugin-electron/simple'
 import react from '@vitejs/plugin-react'
 
-// VITE_USE_LOCAL_DATA=true 时，把 dev server 的 /data/* 映射到 VITE_LOCAL_DATA 本地目录，
-// 与 coursePath.ts 本地模式的 /data/<courseId> 请求对应（渲染层代码与网页保持一致，不改）
+// VITE_USE_LOCAL_DATA=true 时，把 dev server 的 /data/* 映射到本地课程目录。
+// dev 模式固定用项目旁的 img-library 仓库（改动会 push 到 GitHub），
+// 其余模式沿用 .env 的 VITE_LOCAL_DATA（打包版 OneDrive 目录）。
 const MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.mp3': 'audio/mpeg',
@@ -22,6 +23,11 @@ const MIME: Record<string, string> = {
   '.webp': 'image/webp',
   '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
+}
+
+/** dev 时的数据根目录：vite.config.ts 在 desktop/，上两级即 C:\Projects */
+function devDataRoot(): string {
+  return path.resolve(__dirname, '../../img-library/openEDU')
 }
 
 function serveLocalData(localRoot: string): Plugin {
@@ -51,7 +57,12 @@ function serveLocalData(localRoot: string): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname)
-  const useLocalData = env.VITE_USE_LOCAL_DATA === 'true' && !!env.VITE_LOCAL_DATA
+  const devRoot = devDataRoot()
+  const localRoot =
+    mode === 'development' && fs.existsSync(path.join(devRoot, 'EnglishWord', 'data.json'))
+      ? devRoot
+      : env.VITE_LOCAL_DATA
+  const useLocalData = env.VITE_USE_LOCAL_DATA === 'true' && !!localRoot
 
   return {
     server: {
@@ -90,7 +101,7 @@ export default defineConfig(({ mode }) => {
           ? undefined
           : {},
       }),
-      ...(useLocalData ? [serveLocalData(env.VITE_LOCAL_DATA)] : []),
+      ...(useLocalData ? [serveLocalData(localRoot)] : []),
     ],
   }
 })

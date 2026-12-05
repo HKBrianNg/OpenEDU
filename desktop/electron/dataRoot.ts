@@ -1,8 +1,9 @@
 // desktop/electron/dataRoot.ts
 //
 // 本地数据根目录（img-library/openEDU 仓库，约 1GB）解析。
-// 不打包进安装包：开发时靠 .env，打包版依次尝试
-//   1) 环境变量 VITE_LOCAL_DATA
+// dev 模式优先用项目旁的 ../../img-library/openEDU（改动会同步到 GitHub）；
+// 打包版依次尝试：
+//   1) 环境变量 VITE_LOCAL_DATA（.env 里的 OneDrive 目录）
 //   2) 用户配置（设置里选过，存 userData/data-root.json）
 //   3) 自动探测常见位置（本机 ~/Projects/img-library/openEDU 等）
 //   4) 回退 userData/openEDU（可写但为空，此时设置里可指定目录）
@@ -57,16 +58,23 @@ function expandHomePath(value: unknown): string | null {
 export function resolveDataRoot(): string {
   const home = app.getPath('home')
   const driveRoot = path.parse(home).root // Windows: C:\  —— 仓库常在盘符根下的 Projects
-  const candidates = [
+  // dev 时优先用项目旁的 img-library 仓库（数据改动会 push 到 GitHub），
+  // 打包版才按 .env / 用户配置 / OneDrive 的顺序解析。
+  // __dirname 在 dev 是 desktop/dist-electron，上三级即 C:\Projects。
+  const devRoot = path.join(__dirname, '../../../img-library/openEDU')
+  const baseCandidates = [
     expandHomePath(process.env.VITE_LOCAL_DATA),
     configuredDataRoot(),
     expandHomePath(path.join(home, 'OneDrive', 'OpenEDU', 'openEDU')),
     path.join(driveRoot, 'Projects', 'img-library', 'openEDU'),
     path.join(home, 'Projects', 'img-library', 'openEDU'),
     path.join(home, 'img-library', 'openEDU'),
-    path.join(__dirname, '../../../img-library/openEDU'),
+    devRoot,
     path.join(app.getPath('documents'), 'img-library', 'openEDU'),
   ]
+  const candidates = app.isPackaged
+    ? baseCandidates
+    : [devRoot, ...baseCandidates.filter((p) => p !== devRoot)]
   for (const p of candidates) {
     if (isDataRoot(p)) return p
   }

@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react';
 import { canAccessRoute, type AccessUser } from '../layouts/primaryMenu';
 import { Home } from '../pages/home';
+import { SystemFeatures, SystemInfo } from '../pages/home/SystemInfo';
 import { Category } from '../pages/home/Category';
 import { SportVideo } from '../pages/sports/SportVideo';
 import { WeChatSportsVideo } from '../pages/sports/WeChatVideo';
@@ -44,6 +45,8 @@ import { KindergartenBooks } from '../pages/books/KindergartenBooks';
 // 原路由表的静态映射（path 保持原样，含前导斜杠）
 const registry: Record<string, ReactNode> = {
   '/': <Home />,
+  '/about': <SystemInfo />,
+  '/about/features': <SystemFeatures />,
   '/register': <Register />,
   '/dashboard/my-calendar': <MyCalendar />,
   '/dashboard/learning-results': <LearningResults />,

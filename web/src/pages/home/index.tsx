@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { MenuCardGrid, type MenuCardItem } from './Category';
-import { filterMenuByAccess, primaryMenu } from '../../layouts/primaryMenu';
+import { filterMenuByAccess, homeCardRoute, primaryMenu } from '../../layouts/primaryMenu';
 import { useAuth } from '../../store/AuthContext';
 import { useLocale } from '../../store/LocaleContext';
 
@@ -15,7 +15,7 @@ const Home: React.FC = () => {
   const items: MenuCardItem[] = filterMenuByAccess(primaryMenu, user, isAuthenticated).map((item) => {
     const keyPrefix = item.i18nPrefix.replace(/^card\./, 'home.card.');
     return {
-      route: item.route,
+      route: homeCardRoute(item),
       icon: item.icon,
       gradient: item.cardGradient,
       title: t(`${keyPrefix}.title`),

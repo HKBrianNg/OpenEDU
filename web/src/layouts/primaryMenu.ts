@@ -25,6 +25,17 @@ export type MenuItem = {
   roles?: string[];
 };
 
+/** 首页卡片点击后打开系统介绍页；首页本身仍保持 '/'，顶栏不受影响。 */
+export const SYSTEM_INFO_ROUTE = '/about';
+
+/** 系统介绍页的下一级：功能列表（Web / Desktop 对照）。 */
+export const SYSTEM_FEATURES_ROUTE = '/about/features';
+
+/** 首页卡片专用路由：其余菜单项保持原 route。 */
+export function homeCardRoute(item: MenuItem): string {
+  return item.i18nPrefix === 'card.home' ? SYSTEM_INFO_ROUTE : item.route;
+}
+
 export type AccessUser = { role?: string } | null | undefined;
 
 /** 当前用户拥有的角色：未登录只有 guest；登录后至少有 user，admin 再叠加 admin。 */

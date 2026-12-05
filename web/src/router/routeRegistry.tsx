@@ -10,6 +10,7 @@ import { useTabs } from '../store/TabContext';
 import { canAccessRoute, primaryMenu, type AccessUser } from '../layouts/primaryMenu';
 import Category from '../pages/home/Category';
 import Home from '../pages/home/index';
+import SystemInfo, { SystemFeatures } from '../pages/home/SystemInfo';
 import NotFound from '../pages/NotFound';
 
 import KindergartenBooks from '../pages/books/KindergartenBooks/KindergartenBooks';
@@ -69,6 +70,16 @@ function FeaturePage({ component: Component, backTo, backLabelKey }: FeaturePage
 
 const registry: Record<string, ReactNode> = {
   '/': <Home />,
+  '/about': (
+    <FeaturePage component={SystemInfo} backTo="/" backLabelKey="nav.backToHome" />
+  ),
+  '/about/features': (
+    <FeaturePage
+      component={SystemFeatures}
+      backTo="/about"
+      backLabelKey="nav.backToSystemInfo"
+    />
+  ),
 
   // dashboard
   '/dashboard/learning-results': (

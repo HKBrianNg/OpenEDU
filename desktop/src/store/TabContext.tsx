@@ -8,7 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { primaryMenu } from '../layouts/primaryMenu';
+import { primaryMenu, SYSTEM_FEATURES_ROUTE, SYSTEM_INFO_ROUTE } from '../layouts/primaryMenu';
 
 export interface TabMeta {
   route: string;
@@ -49,6 +49,12 @@ function subTitleKey(i18nPrefix: string): string {
 
 /** route → 标题/图标。顶层取 t(i18nPrefix)，子项取 xxx.menu.yyy.title */
 export function tabMeta(route: string, t: (key: string) => string): TabMeta {
+  if (route === SYSTEM_INFO_ROUTE) {
+    return { route, icon: 'ℹ️', title: t('home.card.home.title') };
+  }
+  if (route === SYSTEM_FEATURES_ROUTE) {
+    return { route, icon: '📋', title: t('about.features.title') };
+  }
   for (const m of primaryMenu) {
     if (m.route === route) {
       return { route, icon: m.icon, title: t(m.i18nPrefix) };

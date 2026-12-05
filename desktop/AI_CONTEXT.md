@@ -37,3 +37,19 @@
 2. 注册路由
 3. 加菜单入口（primaryMenu.ts）
 4. 加 i18n（modules/模块名/功能.ts + index.ts 聚合 + 顶层展开）
+5. Web / Desktop 都有的功能：先改 desktop，静态检查 / 测试通过后再同步 web；两端都确认可用后，更新下方「修改历史」。
+
+## 上线顺序
+1. 先上 img-library（内容数据 / Release JSON）
+2. 确认内容没问题后上 desktop
+3. desktop 也没问题后才上 web
+
+## 修改历史
+- 2026-12-05
+  - 首页卡片打开系统介绍页 `/about`，功能列表拆到 `/about/features`。
+  - 功能列表按模块折叠，支持「全部展开 / 全部收起」；体育的 YouTube / WeChat 两个子卡片分别列出。
+  - 书籍模块再加一层：在「幼稚园图书」下分别列出「幼稚园中文课程1」「幼稚园歌曲」。
+  - 新增 Web / Desktop 同步流程：先 desktop，验证通过再 web，完成后更新本节。
+  - 系统介绍页改为 3 个 Tab：系统介绍 / 功能列表 / 软件更新历史；功能列表默认收起，`/about/features` 直达时自动打开功能列表 Tab。
+  - 软件更新历史改为可折叠条目，当前版本从 `VITE_DATA_VERSION` 读取并显示。
+  - `VITE_DATA_VERSION` 改为 1.0；更新历史内容移入 `img-library/openEDU/Release/release.json`（Web / Desktop 共用），只保留「系统初始版」。

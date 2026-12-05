@@ -172,7 +172,7 @@ i18n：中 / 英（LocaleContext 切换）
   web/functions/api/[[path]].js  前端：npm run deploy（它就打包在前端产物里）
   worker/src/**                     后端：cd worker && npm run deploy
   worker/wrangler.toml 的 [vars]    后端：cd worker && npm run deploy
-  两边都改                           各跑各的，先后顺序无所谓
+  内容 + 两端都改                     先上 img-library → 确认没问题再上 desktop → 都没问题才上 web
 
   改后台**不需要**重新部署前端——代理层每次都去请求当前部署的那个 worker。
   反过来，改代理层**必须**重新部署前端。

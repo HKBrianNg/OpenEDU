@@ -2,7 +2,7 @@
 
 import { Grid } from 'antd';
 import { useLocale } from '../../store/LocaleContext';
-import { filterMenuByAccess, primaryMenu } from '../../layouts/primaryMenu';
+import { filterMenuByAccess, homeCardRoute, primaryMenu } from '../../layouts/primaryMenu';
 import { useAuth } from '../../store/AuthContext';
 import { ModuleCard } from './components/ModuleCard';
 
@@ -44,7 +44,7 @@ export function Home() {
               description={t(`home.${item.i18nPrefix}.desc`)}
               gradient={item.cardGradient}
               icon={<span style={{ fontSize: 40 }}>{item.icon}</span>}
-              route={item.route}
+              route={homeCardRoute(item)}
             />
           ))}
       </div>

@@ -17,6 +17,8 @@ export interface GequhaiDetail {
   audioUrl: string
   audioCode: number
   audioMsg: string
+  duration?: number
+  lyricsSource?: 'gequhai' | 'lrclib' | ''
 }
 
 // ─── 常量 ───
@@ -26,6 +28,7 @@ const BASE = 'https://www.gequhai.com'
 
 // ─── 新增：走隐藏窗口拿音频直链 ───
 import { resolveAudioViaRenderer } from '../../../../../electron/audioResolver'
+import { findSyncedLyrics } from './lrclib'
 
 // ─── 工具 ───
 const decodeEntities = (s: string): string =>
@@ -230,7 +233,26 @@ export async function getSongDetail(id: string | number): Promise<GequhaiDetail>
 
   const url = `${BASE}/play/${safeId}`
   const { html, cookie } = await fetchPage(url)
-  const lrc = extractLrc(html)
+  let lrc = extractLrc(html)
+  let lyricsSource: 'gequhai' | 'lrclib' | '' = lrc ? 'gequhai' : ''
+  const duration = Number(pickVar(html, 'mp3_duration') || 0) || 0
+
+  // gequhai 没有歌词时，用 LRCLIB 兜底找同步歌词
+  if (!lrc) {
+    try {
+      const hit = await findSyncedLyrics(
+        pickVar(html, 'mp3_title'),
+        pickVar(html, 'mp3_author'),
+        duration
+      )
+      if (hit?.syncedLyrics) {
+        lrc = hit.syncedLyrics
+        lyricsSource = 'lrclib'
+      }
+    } catch {
+      // 兜底失败不影响音频导入
+    }
+  }
 
   const playId = pickVar(html, 'play_id')
   const mp3Type = pickVar(html, 'mp3_type')
@@ -261,6 +283,8 @@ export async function getSongDetail(id: string | number): Promise<GequhaiDetail>
     audioUrl: audio.url,
     audioCode: audio.code,
     audioMsg: audio.msg,
+    duration,
+    lyricsSource,
   }
 }
 

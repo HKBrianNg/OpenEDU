@@ -4,8 +4,9 @@ import type * as Electron from 'electron'
 import { registerAdminHandler } from '../../../../../electron/userProfiles'
 import fs from 'fs/promises'
 import { existsSync } from 'fs'
-import { join, resolve } from 'path'
+import { join, resolve, sep } from 'path'
 import { pathToFileURL } from 'url'
+import { normalizeLrcZhLines } from '../../../music/shared/lrcZh'
 
 // ─── 主进程自有类型（不依赖前端 songTypes）───
 
@@ -54,6 +55,20 @@ function assetPath(courseId: string, rel: string): string {
   return join(courseDir(courseId), ...rel.replace(/^\/+/, '').split('/'))
 }
 
+// 歌词编辑只允许写 <courseId>/lyric/*.lrc，避免 ../ 越界或改到其它资源
+function editableLyricPath(courseId: string, rel: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(courseId)) throw new Error('INVALID_COURSE')
+  if (typeof rel !== 'string' || !rel.toLowerCase().endsWith('.lrc')) {
+    throw new Error('INVALID_LYRIC_PATH')
+  }
+  const cleaned = rel.replace(/\\/g, '/').replace(/^\/+/, '')
+  const insideLyricDir = cleaned.startsWith('lyric/') ? cleaned.slice('lyric/'.length) : cleaned
+  const lyricDir = resolve(courseDir(courseId), 'lyric')
+  const target = resolve(lyricDir, insideLyricDir)
+  if (!target.startsWith(lyricDir + sep)) throw new Error('INVALID_LYRIC_PATH')
+  return target
+}
+
 // 只认「路径有效 + 文件真实存在」，避免 /audio/undefined 之类脏数据显示为「有」
 function hasAsset(courseId: string, rel: string): boolean {
   return (
@@ -81,6 +96,12 @@ async function copyIntoCourse(
     await fs.copyFile(src, dest)
   }
   return `/${subDir}/${fileName}`
+}
+
+// 写入歌词前统一整理为 :zh 格式，避免新增歌曲时中文行缺少标记
+async function normalizeLrcFile(filePath: string): Promise<void> {
+  const content = await fs.readFile(filePath, 'utf-8')
+  await fs.writeFile(filePath, normalizeLrcZhLines(content), 'utf-8')
 }
 
 // ─── 数据读写 ───
@@ -205,6 +226,7 @@ export function registerSongIpc() {
       // 里的 /audio/xxx 永远指向不存在的文件（旧实现只记录路径、不落盘）
       const audioRel = await copyIntoCourse(courseId, audioSrc, 'audio')
       const lyricRel = await copyIntoCourse(courseId, lyricSrc, 'lyric')
+      if (lyricRel) await normalizeLrcFile(assetPath(courseId, lyricRel))
 
       const newRow: SongRow = {
         category: category || '未分類',
@@ -291,6 +313,7 @@ export function registerSongIpc() {
       }
       if (lyricSrc) {
         const newRel = await copyIntoCourse(courseId, lyricSrc, 'lyric')
+        if (newRel) await normalizeLrcFile(assetPath(courseId, newRel))
         if (newRel && newRel !== row._lyricPath) {
           if (row._lyricPath) {
             await fs.rm(assetPath(courseId, row._lyricPath), { force: true }).catch(() => {})
@@ -299,6 +322,11 @@ export function registerSongIpc() {
           row.lyricName = newRel.split('/').pop() || ''
           row.lyrics = true
         }
+      }
+
+      // 即使用户没有重新选择歌词文件，保存歌曲时也整理当前歌词为 :zh 格式
+      if (row._lyricPath) {
+        await normalizeLrcFile(assetPath(courseId, row._lyricPath))
       }
 
       await writeData(courseId, data)
@@ -420,8 +448,9 @@ export function registerSongIpc() {
         name: detail.title || name || '',
         artist: detail.artist || artist || '',
         audioUrl: detail.audioUrl || '',
-        duration: 0,
         lyrics: detail.lrc || detail.plainLyrics || '',
+        lyricsSource: detail.lyricsSource || '',
+        duration: detail.duration || 0,
         category: '',
         englishName: '',
         audioMsg: detail.audioMsg || '',
@@ -438,6 +467,32 @@ export function registerSongIpc() {
         category: '',
         englishName: '',
       }
+    }
+  })
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // 歌词文本编辑：读取 / 写回 <courseId>/lyric/*.lrc
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  registerAdminHandler('songs:read-lyric-text', async (_e, payload: any) => {
+    try {
+      const { courseId, lyricPath } = payload || {}
+      const file = editableLyricPath(courseId, lyricPath)
+      const content = await fs.readFile(file, 'utf-8')
+      return { ok: true, content }
+    } catch (err: any) {
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
+
+  registerAdminHandler('songs:save-lyric-text', async (_e, payload: any) => {
+    try {
+      const { courseId, lyricPath, content } = payload || {}
+      if (typeof content !== 'string') return { ok: false, error: 'INVALID_CONTENT' }
+      const file = editableLyricPath(courseId, lyricPath)
+      await fs.writeFile(file, content, 'utf-8')
+      return { ok: true }
+    } catch (err: any) {
+      return { ok: false, error: err?.message || String(err) }
     }
   })
 
@@ -478,7 +533,7 @@ export function registerSongIpc() {
       }
 
       const finalAudioUrl = extraAudioUrl || detail.audioUrl || ''
-      const finalLyrics = extraLyrics || detail.lrc || detail.plainLyrics || ''
+      let finalLyrics = extraLyrics || detail.lrc || detail.plainLyrics || ''
 
       let audioName = ''
       let lyricName = ''
@@ -518,11 +573,26 @@ export function registerSongIpc() {
         }
       }
 
+      // 预览阶段没拿到歌词时，导入阶段再兜底查一次 LRCLIB
+      if (!finalLyrics) {
+        try {
+          const { findSyncedLyrics } = await import('../utils/lrclib')
+          const hit = await findSyncedLyrics(
+            song.name,
+            song.artist,
+            Number(detail.duration || 0)
+          )
+          if (hit?.syncedLyrics) finalLyrics = hit.syncedLyrics
+        } catch (e: any) {
+          console.error('[songs:import] LRCLIB fallback failed:', e.message)
+        }
+      }
+
       // ━━ 落歌词 ━━
       if (finalLyrics) {
         lyricName = `${fileStem}.lrc`
         await fs.mkdir(lyricDir, { recursive: true })
-        await fs.writeFile(join(lyricDir, lyricName), finalLyrics, 'utf-8')
+        await fs.writeFile(join(lyricDir, lyricName), normalizeLrcZhLines(finalLyrics), 'utf-8')
       }
 
       // ━━ 写 data.json ━━

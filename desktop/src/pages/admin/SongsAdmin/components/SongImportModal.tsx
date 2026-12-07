@@ -47,6 +47,13 @@ export function SongImportModal({
     return raw.lyrics || raw.lrc || raw.plainLyrics || '';
   }, []);
 
+  const getLyricsSourceText = useCallback((d: PreviewState | null): string => {
+    if (!d || !getLyricsText(d)) return t('Songs.Import.sourceNone');
+    if (d.lyricsSource === 'lrclib') return t('Songs.Import.sourceLrclib');
+    if (d.lyricsSource === 'gequhai') return t('Songs.Import.sourceGequhai');
+    return t('Songs.Import.sourceNone');
+  }, [getLyricsText, t]);
+
   const handleSearch = useCallback(async (kw?: string) => {
     const q = (kw ?? keyword ?? '').trim();
     if (!q) { setStep('search'); setSelectedItem(null); return; }
@@ -199,7 +206,25 @@ export function SongImportModal({
           </div>
 
           <div style={{ marginBottom: 12 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>{t('Songs.Import.lyricsPreview')}：</Text>
+            <Space size={4} wrap style={{ marginBottom: 4 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>{t('Songs.Import.lyricsPreview')}：</Text>
+              {!previewLoading && (
+                <Space size={4} wrap>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{t('Songs.Import.lyricsSource')}：</Text>
+                  <Tag
+                    color={
+                      detail?.lyricsSource === 'lrclib'
+                        ? 'blue'
+                        : detail?.lyricsSource === 'gequhai'
+                          ? 'green'
+                          : 'default'
+                    }
+                  >
+                    {getLyricsSourceText(detail)}
+                  </Tag>
+                </Space>
+              )}
+            </Space>
             <div style={{ maxHeight: 180, overflow: 'auto', background: '#fafafa', padding: 8, borderRadius: 4, fontSize: 12, whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
               {previewLoading
                 ? t('Songs.Import.loading')

@@ -56,3 +56,8 @@
   - 软件更新历史支持从 `release.json` 的 `downloads[]` 读取下载地址；Web / Desktop 显示安装包下载按钮。当前 `url` 指向 OneDrive 分享链接；后续更换下载源只需改 `downloads[0].url`。
   - `electron-builder` 要求完整三段式版本号，桌面端 Release 使用 `1.0.0`，GitHub tag 建议使用 `v1.0.0`。
   - 桌面端下载按钮改用 `app:open-external` 通过系统浏览器打开，避免 `target="_blank"` 触发 `about:blank#blocked` 或弹出窗口拦截。
+  - 中文儿歌 / 英文儿歌 / 中文流行歌 / 英文流行歌共用的 `SongsPage` 增加「更新」按钮，点击后带 `refresh` 参数重新拉取当前课程 `data.json` 以绕过浏览器缓存；Web / Desktop 同步。
+  - Desktop 歌曲管理增加歌词文本编辑器：可读取 / 写回 `<courseId>/lyric/*.lrc`，并提供「整理为 :zh 格式」把已有中文行按上一行英文的时间戳转成 `:zh`，再给缺翻译的英文行补空 `:zh`；不自动翻译。保存歌词、编辑歌曲保存、新增歌曲、替换歌词、在线导入五条写入路径都会自动执行该整理。`:zh` 规则抽到 `src/pages/music/shared/lrcZh.ts` 共用。Web 无本地写能力，仍走 CDN 数据流程。
+- 2026-12-06
+  - 网络导入歌曲时，如果歌曲海页面没有 LRC，自动用 LRCLIB 公开 API 查找同步歌词；只取 `syncedLyrics`，不自动翻译，写盘前仍统一整理为 `:zh`。预览界面显示歌词来源（歌曲海 / LRCLIB / 未找到同步歌词），导入阶段再做一次兜底查找。
+  - 修复 `songs:detail` 返回对象里 `duration` 字段重复的问题。

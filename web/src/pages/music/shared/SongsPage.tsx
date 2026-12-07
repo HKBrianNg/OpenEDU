@@ -3,7 +3,8 @@
 // 职责：拉取课程 data.json、渲染分类列表、打开 SongPlayerModal
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Card, Collapse, Spin, Typography } from 'antd';
+import { Button, Card, Collapse, Spin, Typography } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import { getCourseBaseUrl, getCourseDataUrl } from '../../../utils/coursePath';
 import { safeJsonFetch } from '../../../utils/safeFetch';
 import { useLocale } from '../../../store/LocaleContext';
@@ -36,6 +37,8 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
 
   const [data, setData] = useState<SongsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshToken, setRefreshToken] = useState(0);
   const [error, setError] = useState<LoadError | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -55,13 +58,20 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
 
   // ── 数据加载 ──
   useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect -- courseId 是外部 prop；这里把内部 data/loading/error 状态同步到「重新加载」 */
+    /* eslint-disable react-hooks/set-state-in-effect -- courseId / refreshToken 是外部状态；这里把内部 data/loading/error 状态同步到「重新加载」 */
     let cancelled = false;
+    const isRefresh = refreshToken > 0;
 
-    setLoading(true);
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
     setError(null);
 
-    safeJsonFetch<SongsData>(getCourseDataUrl(courseId))
+    const baseUrl = getCourseDataUrl(courseId);
+    const dataUrl = isRefresh
+      ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}refresh=${refreshToken}`
+      : baseUrl;
+
+    safeJsonFetch<SongsData>(dataUrl)
       .then((json) => {
         if (cancelled) return;
         const picked = (json.categories ?? []).filter((c) => !category || c?.name === category);
@@ -76,14 +86,16 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
         setError({ kind: 'http', detail: err instanceof Error ? err.message : String(err) });
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (cancelled) return;
+        if (isRefresh) setRefreshing(false);
+        else setLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [courseId]);
+  }, [courseId, refreshToken]);
 
   // ── 弹窗操作 ──
   const handleViewSong = (item: SongItem) => {
@@ -94,6 +106,11 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
   const handleCloseModal = () => {
     setModalOpen(false);
     setCurrentSong(null);
+  };
+
+  const handleRefresh = () => {
+    if (refreshing) return;
+    setRefreshToken((token) => token + 1);
   };
 
   // ── 按歌手分组（hook 要放在各个提前 return 之前）──
@@ -123,7 +140,7 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
     );
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <div style={{ padding: 24, color: '#d93025' }}>
         <h3>{t('music.loadFailed')}</h3>
@@ -132,6 +149,9 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
         ) : (
           error.detail && <p style={{ color: '#888' }}>{error.detail}</p>
         )}
+        <Button icon={<ReloadOutlined />} onClick={handleRefresh} style={{ marginTop: 8 }}>
+          {t('music.refresh')}
+        </Button>
       </div>
     );
   }
@@ -146,6 +166,19 @@ const SongsPage: React.FC<SongsPageProps> = ({ courseId, category, titleKey, sub
   return (
     <div style={{ padding: isMobile ? 12 : 20, maxWidth: 960, margin: '0 auto' }}>
       {/* 返回音乐统一放在头部最右（固定不随页面滚动），这里不再重复放一个 */}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+        <Button
+          icon={<ReloadOutlined />}
+          loading={refreshing}
+          onClick={handleRefresh}
+        >
+          {t('music.refresh')}
+        </Button>
+      </div>
+      {error && data && (
+        <div style={{ color: '#d93025', marginBottom: 12 }}>{t('music.loadFailed')}</div>
+      )}
 
       <div style={{ textAlign: 'center', marginBottom: isMobile ? 20 : 32 }}>
         {/* 手机上 level 2 的标题太大，压一级 */}

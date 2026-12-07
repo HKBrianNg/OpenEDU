@@ -29,6 +29,7 @@ export interface PreviewState {
   category: string;
   englishName: string;
   audioMsg?: string;   // 音源解析失败原因，供预览界面提示
+  lyricsSource?: 'gequhai' | 'lrclib' | '';
 }
 
 export interface SingerTag {

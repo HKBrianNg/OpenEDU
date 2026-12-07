@@ -16,6 +16,7 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { SONG_CATEGORY } from '../../music/shared/categories';
+import { normalizeLrcZhLines } from '../../music/shared/lrcZh';
 import { SongImportModal } from './components/SongImportModal';
 import { useLocale } from '../../../store/LocaleContext';
 import type { CourseId, SongRow } from './songTypes';
@@ -63,6 +64,12 @@ export function SongsAdmin() {
   const [editAudioPath, setEditAudioPath] = useState('');
   const [editLyricPath, setEditLyricPath] = useState('');
   const [editSaving, setEditSaving] = useState(false);
+
+  const [lyricEditorOpen, setLyricEditorOpen] = useState(false);
+  const [lyricEditorPath, setLyricEditorPath] = useState('');
+  const [lyricText, setLyricText] = useState('');
+  const [lyricSaving, setLyricSaving] = useState(false);
+  const [lyricError, setLyricError] = useState('');
 
   // 主列表按歌手筛选；选项来自当前课程曲库（中文曲→中文歌手，英文曲→英文歌手）
   const [filterSinger, setFilterSinger] = useState<string | undefined>(undefined);
@@ -224,6 +231,55 @@ export function SongsAdmin() {
       messageApi.error(`${t('Songs.editFailed')}：${err?.message || err}`);
     }
     setEditSaving(false);
+  };
+
+  // ─── 歌词文本编辑 ─────────────────────────────────────
+
+  const handleOpenLyricEditor = async () => {
+    const lyricPath = editingRow?.lyricName ? `/lyric/${editingRow.lyricName}` : '';
+    if (!lyricPath || editLyricPath) return;
+    setLyricError('');
+    try {
+      const res = await window.ipcRenderer?.invoke('songs:read-lyric-text', {
+        courseId,
+        lyricPath,
+      });
+      if (!res?.ok) {
+        setLyricError(`${t('Songs.lyricReadFailed')}：${res?.error || ''}`);
+        return;
+      }
+      setLyricText(res.content || '');
+      setLyricEditorPath(lyricPath);
+      setLyricEditorOpen(true);
+    } catch (err: any) {
+      setLyricError(`${t('Songs.lyricReadFailed')}：${err?.message || err}`);
+    }
+  };
+
+  const handleSaveLyricText = async () => {
+    if (!lyricEditorPath) return;
+    const normalized = normalizeLrcZhLines(lyricText);
+    setLyricText(normalized);
+    setLyricSaving(true);
+    setLyricError('');
+    try {
+      const res = await window.ipcRenderer?.invoke('songs:save-lyric-text', {
+        courseId,
+        lyricPath: lyricEditorPath,
+        content: normalized,
+      });
+      if (!res?.ok) {
+        setLyricError(`${t('Songs.lyricSaveFailed')}：${res?.error || ''}`);
+        return;
+      }
+      setLyricEditorOpen(false);
+      setLyricEditorPath('');
+      load();
+    } catch (err: any) {
+      setLyricError(`${t('Songs.lyricSaveFailed')}：${err?.message || err}`);
+    } finally {
+      setLyricSaving(false);
+    }
   };
 
   // 当前课程曲库的歌手列表（中文曲→中文歌手，英文曲→英文歌手），供主列表按歌手筛选
@@ -533,6 +589,12 @@ export function SongsAdmin() {
             <Button onClick={() => pick('lyric', setEditLyricPath)}>
               {t('Songs.pickLyric')}
             </Button>
+            <Button
+              onClick={handleOpenLyricEditor}
+              disabled={!editingRow?.lyricName || !!editLyricPath}
+            >
+              {t('Songs.editLyric')}
+            </Button>
             <Text type="secondary" style={{ fontSize: 12 }}>
               {editLyricPath
                 ? editLyricPath.split(/[\\/]/).pop()
@@ -544,6 +606,39 @@ export function SongsAdmin() {
         <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 12 }}>
           {t('Songs.editNote')}
         </Text>
+      </Modal>
+
+      {/* 歌词文本编辑弹窗 */}
+      <Modal
+        title={t('Songs.lyricEditorTitle')}
+        open={lyricEditorOpen}
+        onCancel={() => {
+          setLyricEditorOpen(false);
+          setLyricError('');
+        }}
+        onOk={handleSaveLyricText}
+        confirmLoading={lyricSaving}
+        okText={t('Songs.lyricSave')}
+        cancelText={t('Songs.cancel')}
+        width={760}
+      >
+        {lyricError && (
+          <Alert type="error" message={lyricError} showIcon style={{ marginBottom: 12 }} />
+        )}
+        <Space wrap style={{ marginBottom: 8 }}>
+          <Button onClick={() => setLyricText((text) => normalizeLrcZhLines(text))}>
+            {t('Songs.lyricFillZh')}
+          </Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {t('Songs.lyricHint')}
+          </Text>
+        </Space>
+        <Input.TextArea
+          value={lyricText}
+          onChange={(event) => setLyricText(event.target.value)}
+          autoSize={{ minRows: 16, maxRows: 30 }}
+          style={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}
+        />
       </Modal>
 
       {/* 在线导入弹窗 */}

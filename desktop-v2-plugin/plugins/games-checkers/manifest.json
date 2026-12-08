@@ -1,0 +1,18 @@
+{
+  "id": "games-checkers",
+  "name": "Checkers",
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "games",
+  "publisher": "OpenEDU Labs",
+  "description": "波子棋插件：与本地 AI 对弈的跳棋游戏。",
+  "icon": "🔵",
+  "downloads": 8600,
+  "rating": 4.5,
+  "ratingCount": 52,
+  "publishedAt": "2026-02-01",
+  "lastUpdated": "2026-12-09",
+  "categories": ["games", "board"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

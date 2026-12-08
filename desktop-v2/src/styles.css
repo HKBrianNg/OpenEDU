@@ -1,0 +1,31 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.plugin-card {
+  min-height: 148px;
+}
+
+.plugin-card .ant-card-body {
+  padding: 14px;
+}
+
+.core-menu.ant-menu-horizontal > .ant-menu-item {
+  padding-inline: 8px !important;
+  margin-inline: 1px !important;
+}
+
+.core-menu .ant-menu-item-icon {
+  margin-inline-end: 4px;
+}

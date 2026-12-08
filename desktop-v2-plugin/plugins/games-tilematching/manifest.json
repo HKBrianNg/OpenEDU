@@ -1,0 +1,18 @@
+{
+  "id": "games-tilematching",
+  "name": "Tile Matching",
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "games",
+  "publisher": "OpenEDU Labs",
+  "description": "麻将配对插件：找出可配对的牌并清空牌阵。",
+  "icon": "🀄",
+  "downloads": 15400,
+  "rating": 4.8,
+  "ratingCount": 126,
+  "publishedAt": "2026-03-01",
+  "lastUpdated": "2026-12-09",
+  "categories": ["games", "puzzle"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

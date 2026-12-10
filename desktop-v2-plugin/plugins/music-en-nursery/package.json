@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/music-en-nursery",
+  "version": "0.1.0",
+  "description": "English nursery rhymes plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

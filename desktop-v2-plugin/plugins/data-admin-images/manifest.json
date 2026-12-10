@@ -1,0 +1,31 @@
+{
+  "id": "data-admin-images",
+  "name": "Word Images Admin",
+  "nameI18n": {
+    "zh-CN": "单词配图",
+    "zh-TW": "單字配圖",
+    "en": "Word Images Admin"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "单词配图：管理 EnglishWord 词条配图与 400px 缩略图。",
+  "descriptionI18n": {
+    "zh-CN": "单词配图：管理 EnglishWord 词条配图与 400px 缩略图。",
+    "zh-TW": "單字配圖：管理 EnglishWord 詞條配圖與 400px 縮圖。",
+    "en": "Manage EnglishWord images and 400px thumbnails."
+  },
+  "icon": "🖼️",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

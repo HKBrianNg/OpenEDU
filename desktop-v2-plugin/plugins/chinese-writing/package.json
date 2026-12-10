@@ -1,0 +1,13 @@
+{
+  "name": "@openedu/chinese-writing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  },
+  "dependencies": {
+    "hanzi-writer": "^3.7.3",
+    "jspdf": "^4.2.1"
+  }
+}

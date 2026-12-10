@@ -1,0 +1,31 @@
+{
+  "id": "data-admin-onedrive",
+  "name": "OneDrive Browser",
+  "nameI18n": {
+    "zh-CN": "OneDrive 浏览",
+    "zh-TW": "OneDrive 瀏覽",
+    "en": "OneDrive Browser"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "OneDrive 浏览：只读浏览本地同步目录。",
+  "descriptionI18n": {
+    "zh-CN": "OneDrive 浏览：只读浏览本地同步目录。",
+    "zh-TW": "OneDrive 瀏覽：唯讀瀏覽本機同步目錄。",
+    "en": "Read-only browsing of the local OneDrive sync folder."
+  },
+  "icon": "☁️",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

@@ -1,18 +1,18 @@
 import type { PluginRouteProps } from '../../../desktop-v2-plugin/shared/pluginTypes';
 import { gamesApi } from '../platformApis';
+import { ModuleHome } from './ModuleHome';
+import { PLUGIN_SLOTS } from '../pluginSlots';
 
 export function GamesHome({ ctx, navigate }: PluginRouteProps) {
   const games = gamesApi.getGames();
 
+  if (games.length === 0) {
+    const gamesSlot = PLUGIN_SLOTS.find((slot) => slot.id === 'games');
+    if (gamesSlot) return <ModuleHome slot={gamesSlot} ctx={ctx} navigate={navigate} />;
+  }
+
   return (
     <div style={{ maxWidth: 920, margin: '0 auto', padding: '16px 0 32px' }}>
-      <div style={{ textAlign: 'center', marginBottom: 24 }}>
-        <h1 style={{ marginBottom: 6 }}>{ctx.t('plugin.games.title', '遊戲')}</h1>
-        <p style={{ color: '#888', margin: 0 }}>
-          {games.length} {ctx.t('games.unit', '個遊戲')}
-        </p>
-      </div>
-
       {games.length === 0 ? (
         <div style={{ padding: 48, textAlign: 'center', color: '#999' }}>
           {ctx.t('games.empty', '尚未安裝任何遊戲')}

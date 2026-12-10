@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/music-songs",
+  "version": "0.1.0",
+  "description": "Music songs plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

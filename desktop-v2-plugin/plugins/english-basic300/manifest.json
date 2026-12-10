@@ -1,0 +1,30 @@
+{
+  "id": "english-basic300",
+  "name": "300 Basic Sentences",
+  "nameI18n": {
+    "zh-CN": "基础英文300句",
+    "zh-TW": "基礎英文300句",
+    "en": "300 Basic Sentences"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "english",
+  "publisher": "OpenEDU Labs",
+  "description": "300句幼儿常用英语。",
+  "descriptionI18n": {
+    "zh-CN": "300句幼儿常用英语。",
+    "zh-TW": "300句幼兒常用英語。",
+    "en": "300 common sentences for kids."
+  },
+  "icon": "📖",
+  "downloads": 3600,
+  "rating": 4.7,
+  "ratingCount": 24,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/BasicEnglish300/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/BasicEnglish300/content",
+  "categories": ["english", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

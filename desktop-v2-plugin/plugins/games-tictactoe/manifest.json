@@ -1,11 +1,21 @@
 {
   "id": "games-tictactoe",
   "name": "TicTacToe",
+  "nameI18n": {
+    "zh-CN": "井字棋",
+    "zh-TW": "井字棋",
+    "en": "Tic Tac Toe"
+  },
   "version": "0.1.0",
   "minAppVersion": "0.1.0",
   "entitlement": "games",
   "publisher": "OpenEDU Labs",
   "description": "井字棋插件：支持对战 AI 和双人本地对局。",
+  "descriptionI18n": {
+    "zh-CN": "井字棋插件：支持对战 AI 和双人本地对局。",
+    "zh-TW": "井字棋外掛：支援對戰 AI 和雙人本機對局。",
+    "en": "Play Tic Tac Toe against AI or a local player."
+  },
   "icon": "❌",
   "downloads": 12800,
   "rating": 4.7,

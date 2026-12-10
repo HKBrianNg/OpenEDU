@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/science-knowledge",
+  "version": "0.1.0",
+  "description": "Science knowledge plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

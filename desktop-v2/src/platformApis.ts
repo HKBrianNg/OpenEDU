@@ -1,6 +1,38 @@
-import type { GameEntry, GamesApi } from '../../desktop-v2-plugin/shared/pluginTypes';
+import type {
+  AdminDataNamespace,
+  BooksApi,
+  BooksEntry,
+  ChineseApi,
+  ChineseEntry,
+  ContentApi,
+  DataAdminApi,
+  DataAdminEntry,
+  DataEntry,
+  EnglishApi,
+  EnglishEntry,
+  GameEntry,
+  GamesApi,
+  MusicApi,
+  MusicEntry,
+  ProbeResult,
+  ScienceApi,
+  ScienceEntry,
+  SportEntry,
+  SportsApi,
+  TextResult,
+  WebAdminApi,
+  WebAdminEntry,
+} from '../../desktop-v2-plugin/shared/pluginTypes';
 
 const games: GameEntry[] = [];
+const sports: SportEntry[] = [];
+const science: ScienceEntry[] = [];
+const music: MusicEntry[] = [];
+const english: EnglishEntry[] = [];
+const chinese: ChineseEntry[] = [];
+const books: BooksEntry[] = [];
+const dataAdminEntries: DataAdminEntry[] = [];
+const webAdminEntries: WebAdminEntry[] = [];
 
 function registerGame(game: GameEntry): void {
   const index = games.findIndex((item) => item.id === game.id);
@@ -17,4 +49,328 @@ function getGames(): GameEntry[] {
   return [...games];
 }
 
+function registerSport(sport: SportEntry): void {
+  const index = sports.findIndex((item) => item.id === sport.id);
+  if (index >= 0) sports[index] = sport;
+  else sports.push(sport);
+}
+
+function unregisterSport(id: string): void {
+  const index = sports.findIndex((item) => item.id === id);
+  if (index >= 0) sports.splice(index, 1);
+}
+
+function getSports(): SportEntry[] {
+  return [...sports];
+}
+
+function registerScience(entry: ScienceEntry): void {
+  const index = science.findIndex((item) => item.id === entry.id);
+  if (index >= 0) science[index] = entry;
+  else science.push(entry);
+}
+
+function unregisterScience(id: string): void {
+  const index = science.findIndex((item) => item.id === id);
+  if (index >= 0) science.splice(index, 1);
+}
+
+function getScience(): ScienceEntry[] {
+  return [...science];
+}
+
+function registerMusic(entry: MusicEntry): void {
+  const index = music.findIndex((item) => item.id === entry.id);
+  if (index >= 0) music[index] = entry;
+  else music.push(entry);
+}
+
+function unregisterMusic(id: string): void {
+  const index = music.findIndex((item) => item.id === id);
+  if (index >= 0) music.splice(index, 1);
+}
+
+function getMusic(): MusicEntry[] {
+  return [...music];
+}
+
+function registerEnglish(entry: EnglishEntry): void {
+  const index = english.findIndex((item) => item.id === entry.id);
+  if (index >= 0) english[index] = entry;
+  else english.push(entry);
+}
+
+function unregisterEnglish(id: string): void {
+  const index = english.findIndex((item) => item.id === id);
+  if (index >= 0) english.splice(index, 1);
+}
+
+function getEnglish(): EnglishEntry[] {
+  return [...english];
+}
+
+function registerChinese(entry: ChineseEntry): void {
+  const index = chinese.findIndex((item) => item.id === entry.id);
+  if (index >= 0) chinese[index] = entry;
+  else chinese.push(entry);
+}
+
+function unregisterChinese(id: string): void {
+  const index = chinese.findIndex((item) => item.id === id);
+  if (index >= 0) chinese.splice(index, 1);
+}
+
+function getChinese(): ChineseEntry[] {
+  return [...chinese];
+}
+
+function registerBook(entry: BooksEntry): void {
+  const index = books.findIndex((item) => item.id === entry.id);
+  if (index >= 0) books[index] = entry;
+  else books.push(entry);
+}
+
+function unregisterBook(id: string): void {
+  const index = books.findIndex((item) => item.id === id);
+  if (index >= 0) books.splice(index, 1);
+}
+
+function getBooks(): BooksEntry[] {
+  return [...books];
+}
+
+function registerWebEntry(entry: WebAdminEntry): void {
+  const index = webAdminEntries.findIndex((item) => item.id === entry.id);
+  if (index >= 0) webAdminEntries[index] = entry;
+  else webAdminEntries.push(entry);
+}
+
+function unregisterWebEntry(id: string): void {
+  const index = webAdminEntries.findIndex((item) => item.id === id);
+  if (index >= 0) webAdminEntries.splice(index, 1);
+}
+
+function getWebEntries(): WebAdminEntry[] {
+  return [...webAdminEntries];
+}
+
+function registerDataEntry(entry: DataAdminEntry): void {
+  const index = dataAdminEntries.findIndex((item) => item.id === entry.id);
+  if (index >= 0) dataAdminEntries[index] = entry;
+  else dataAdminEntries.push(entry);
+}
+
+function unregisterDataEntry(id: string): void {
+  const index = dataAdminEntries.findIndex((item) => item.id === id);
+  if (index >= 0) dataAdminEntries.splice(index, 1);
+}
+
+function getDataEntries(): DataAdminEntry[] {
+  return [...dataAdminEntries];
+}
+
 export const gamesApi: GamesApi = { registerGame, unregisterGame, getGames };
+export const sportsApi: SportsApi = { registerSport, unregisterSport, getSports };
+export const scienceApi: ScienceApi = { registerScience, unregisterScience, getScience };
+export const musicApi: MusicApi = { registerMusic, unregisterMusic, getMusic };
+export const englishApi: EnglishApi = { registerEnglish, unregisterEnglish, getEnglish };
+export const chineseApi: ChineseApi = { registerChinese, unregisterChinese, getChinese };
+export const booksApi: BooksApi = { registerBook, unregisterBook, getBooks };
+
+interface DataAdminResponse<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  status?: number;
+}
+
+async function requestDataAdmin<T>(path: string): Promise<T> {
+  const response = await fetch(path, { headers: { Accept: 'application/json' } });
+  let payload: DataAdminResponse<T> | null;
+  try {
+    payload = (await response.json()) as DataAdminResponse<T> | null;
+  } catch {
+    throw new Error('data-admin request failed');
+  }
+  if (!payload || !payload.ok) {
+    throw new Error(payload?.error || 'data-admin request failed');
+  }
+  if (payload.data === undefined) {
+    throw new Error('data-admin request failed');
+  }
+  return payload.data;
+}
+
+async function requestDataAdminModule<T>(
+  namespace: AdminDataNamespace,
+  action: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch('/data-admin/module', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ namespace, action, params }),
+    });
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : 'data-admin request failed');
+  }
+  let payload: DataAdminResponse<T> | null;
+  try {
+    payload = (await response.json()) as DataAdminResponse<T> | null;
+  } catch {
+    throw new Error('data-admin request failed');
+  }
+  if (!payload || !payload.ok) {
+    throw new Error(payload?.error || `data-admin request failed (HTTP ${response.status})`);
+  }
+  return payload.data as T;
+}
+
+function isJsDelivrUrl(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return hostname === 'jsdelivr.net' || hostname.endsWith('.jsdelivr.net');
+  } catch {
+    return false;
+  }
+}
+
+export const dataAdminApi: DataAdminApi = {
+  registerDataEntry,
+  unregisterDataEntry,
+  getDataEntries,
+  listDir: (rel) =>
+    requestDataAdmin<DataEntry[]>(`/data-admin/list?rel=${encodeURIComponent(rel)}`),
+  readText: (rel) =>
+    requestDataAdmin<TextResult>(`/data-admin/text?rel=${encodeURIComponent(rel)}`),
+  probeCdn: (url) =>
+    requestDataAdmin<ProbeResult>(`/data-admin/probe?url=${encodeURIComponent(url)}`),
+  fetchCdnText: (url) =>
+    requestDataAdmin<TextResult>(`/data-admin/cdn-text?url=${encodeURIComponent(url)}`),
+  purgeCdn: (rel, cdnBase) =>
+    requestDataAdmin<{ status: number; url: string }>(
+      `/data-admin/purge?rel=${encodeURIComponent(rel)}&cdnBase=${encodeURIComponent(cdnBase)}`,
+    ),
+  async openExternal(url) {
+    if (!isJsDelivrUrl(url)) throw new Error('invalidUrl');
+    window.open(url, '_blank', 'noopener,noreferrer');
+  },
+  adminRequest: requestDataAdminModule,
+};
+
+const WEB_ADMIN_TOKEN_KEY = 'openedu:token';
+const WEB_ADMIN_TIMEOUT_MS = 15_000;
+
+function normalizeWebApiPath(path: string): string {
+  const trimmed = path.trim();
+  const withoutLeadingSlashes = trimmed.replace(/^\/+/, '');
+  if (trimmed === '/api' || trimmed.startsWith('/api/') || trimmed.startsWith('/api?')) {
+    return trimmed;
+  }
+  if (
+    withoutLeadingSlashes === 'api' ||
+    withoutLeadingSlashes.startsWith('api/') ||
+    withoutLeadingSlashes.startsWith('api?')
+  ) {
+    return `/${withoutLeadingSlashes}`;
+  }
+  return `/api/${withoutLeadingSlashes}`;
+}
+
+function readStoredWebToken(): string | null {
+  try {
+    return localStorage.getItem(WEB_ADMIN_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function webAdminRequest<T>(
+  path: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    body?: unknown;
+    token?: string | null;
+    timeout?: number;
+  } = {},
+): Promise<{ ok: boolean; status: number; data: T }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeout ?? WEB_ADMIN_TIMEOUT_MS);
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  let body: string | undefined;
+
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.body);
+  }
+  const token = options.token !== undefined ? options.token : readStoredWebToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
+    const res = await fetch(normalizeWebApiPath(path), {
+      method: options.method ?? 'GET',
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => ({}))) as T;
+    return { ok: res.ok, status: res.status, data };
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+      throw new Error('Request timed out');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const webAdminApi: WebAdminApi = {
+  registerWebEntry,
+  unregisterWebEntry,
+  getWebEntries,
+  request: webAdminRequest,
+};
+
+const CDN_BASE =
+  import.meta.env.VITE_CDN_BASE || 'https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main';
+const ROOT_SUB_DIR = 'openEDU';
+const DATA_VERSION = import.meta.env.VITE_DATA_VERSION || '1';
+
+function encodePath(value: string): string {
+  return value
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter(Boolean)
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+}
+
+function withVersion(url: string): string {
+  if (import.meta.env.DEV || url.includes('?')) return url;
+  return `${url}?v=${encodeURIComponent(DATA_VERSION)}`;
+}
+
+function contentBaseUrl(module: string): string {
+  const subDir = module ? `/${encodeURIComponent(module)}` : '';
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    return `${window.location.origin}/data${subDir}`;
+  }
+  return `${CDN_BASE}/${ROOT_SUB_DIR}${subDir}`;
+}
+
+export const contentApi: ContentApi = {
+  assetUrl(module, file) {
+    return withVersion(`${contentBaseUrl(module)}/${encodePath(file)}`);
+  },
+  chapterUrl(module, contentLink) {
+    const parts = contentLink.replace(/^\/+/, '').replace(/\.json$/i, '').split('/').filter(Boolean);
+    const relPath =
+      parts.length > 1
+        ? parts.map(encodeURIComponent).join('/')
+        : `${encodeURIComponent(parts[0] || '')}/${encodeURIComponent(parts[0] || '')}`;
+    return withVersion(`${contentBaseUrl(module)}/${relPath}.json`);
+  },
+};

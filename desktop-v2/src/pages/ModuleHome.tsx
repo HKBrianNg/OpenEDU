@@ -3,7 +3,7 @@ import type { PluginRouteProps } from '../../../desktop-v2-plugin/shared/pluginT
 import type { PluginSlot } from '../pluginSlots';
 import { useTheme } from '../store/appContext';
 
-const { Paragraph, Title } = Typography;
+const { Paragraph } = Typography;
 
 interface ModuleHomeProps extends PluginRouteProps {
   slot: PluginSlot;
@@ -11,10 +11,8 @@ interface ModuleHomeProps extends PluginRouteProps {
 
 export function ModuleHome({ slot, ctx, navigate }: ModuleHomeProps) {
   const { isDark } = useTheme();
-  const title = ctx.t(slot.titleKey, slot.titleKey);
   const description = ctx.t(slot.descKey, slot.descKey);
   const muted = isDark ? '#8b949e' : '#6b7280';
-  const text = isDark ? '#e5e7eb' : '#1f2937';
   const border = isDark ? '#303640' : '#e5e7eb';
 
   return (
@@ -35,9 +33,6 @@ export function ModuleHome({ slot, ctx, navigate }: ModuleHomeProps) {
 
       <div style={{ marginTop: 20 }}>
         <Space wrap>
-          <Title level={2} style={{ color: text, margin: 0 }}>
-            {title}
-          </Title>
           <Tag color="blue">{ctx.t('module.core', '核心模塊')}</Tag>
         </Space>
         <Paragraph style={{ color: muted, marginTop: 10, marginBottom: 6 }}>{description}</Paragraph>

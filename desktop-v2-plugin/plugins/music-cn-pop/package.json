@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/music-cn-pop",
+  "version": "0.1.0",
+  "description": "Chinese pop songs plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "chinese-matchingcards",
+  "name": "Chinese Matching Cards",
+  "nameI18n": {
+    "zh-CN": "认字卡配对",
+    "zh-TW": "認字卡配對",
+    "en": "Chinese Matching Cards"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "chinese",
+  "publisher": "OpenEDU Labs",
+  "description": "儿童认字卡配对游戏：每轮 5 张图片和 5 个中文字，找出唯一正确的一对；支持对战 AI 和双人本地对局。",
+  "descriptionI18n": {
+    "zh-CN": "儿童认字卡配对游戏：每轮 5 张图片和 5 个中文字，找出唯一正确的一对；支持对战 AI 和双人本地对局。",
+    "zh-TW": "兒童認字卡配對遊戲：每輪 5 張圖片和 5 個中文字，找出唯一正確的一對；支援對戰 AI 和雙人本機對局。",
+    "en": "A picture-and-character matching game for children: each round shows 5 pictures and 5 Chinese characters with exactly one correct pair. Play against AI or a local player."
+  },
+  "icon": "🃏",
+  "downloads": 0,
+  "rating": 0,
+  "ratingCount": 0,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": ["chinese", "learning", "game"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

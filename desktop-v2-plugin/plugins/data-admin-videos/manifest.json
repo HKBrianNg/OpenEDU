@@ -1,0 +1,31 @@
+{
+  "id": "data-admin-videos",
+  "name": "Videos Admin",
+  "nameI18n": {
+    "zh-CN": "影片管理",
+    "zh-TW": "影片管理",
+    "en": "Videos Admin"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "影片管理：英文视频目录、字幕抓取与在线导入。",
+  "descriptionI18n": {
+    "zh-CN": "影片管理：英文视频目录、字幕抓取与在线导入。",
+    "zh-TW": "影片管理：英文影片目錄、字幕擷取與線上匯入。",
+    "en": "Manage English video catalogs, transcript fetching and online import."
+  },
+  "icon": "🎬",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

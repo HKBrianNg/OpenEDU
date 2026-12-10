@@ -1,0 +1,28 @@
+{
+  "id": "games-jungle",
+  "name": "Jungle",
+  "nameI18n": {
+    "zh-CN": "斗兽棋",
+    "zh-TW": "鬥獸棋",
+    "en": "Jungle"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "games",
+  "publisher": "OpenEDU Labs",
+  "description": "斗兽棋插件：经典动物棋，支持与本地 AI 对弈。",
+  "descriptionI18n": {
+    "zh-CN": "斗兽棋插件：经典动物棋，支持与本地 AI 对弈。",
+    "zh-TW": "鬥獸棋外掛：經典動物棋，支援與本地 AI 對弈。",
+    "en": "Classic animal chess against a local AI."
+  },
+  "icon": "🐯",
+  "downloads": 6400,
+  "rating": 4.6,
+  "ratingCount": 41,
+  "publishedAt": "2026-01-20",
+  "lastUpdated": "2026-12-09",
+  "categories": ["games", "strategy"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

@@ -1,0 +1,28 @@
+{
+  "id": "games-xiangqi",
+  "name": "Xiangqi",
+  "nameI18n": {
+    "zh-CN": "中国象棋",
+    "zh-TW": "中國象棋",
+    "en": "Chinese Chess"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "games",
+  "publisher": "OpenEDU Labs",
+  "description": "中国象棋插件：经典棋类对战，支持人机模式和悔棋。",
+  "descriptionI18n": {
+    "zh-CN": "中国象棋插件：经典棋类对战，支持人机模式和悔棋。",
+    "zh-TW": "中國象棋外掛：經典棋類對戰，支援人機模式和悔棋。",
+    "en": "Classic Chinese chess with AI opponent and undo support."
+  },
+  "icon": "♞",
+  "downloads": 9100,
+  "rating": 4.8,
+  "ratingCount": 67,
+  "publishedAt": "2026-02-10",
+  "lastUpdated": "2026-12-09",
+  "categories": ["games", "strategy"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

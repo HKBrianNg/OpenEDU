@@ -11,7 +11,7 @@ const plugin: PluginModule = {
     const gamesApi = ctx.getApi<GamesApi>('games-core');
     if (!gamesApi) throw new Error('games-checkers requires the platform games API');
 
-    const t = createT(ctx.t);
+    const t = createT(ctx);
     const title = t('checkers.title');
 
     gamesApi.registerGame({
@@ -25,7 +25,7 @@ const plugin: PluginModule = {
     ctx.registerRoute({
       path: '/games/checkers',
       title,
-      component: ({ ctx: routeCtx }) => <CheckerGame t={createT(routeCtx.t)} />,
+      component: ({ ctx: routeCtx }) => <CheckerGame t={createT(routeCtx)} />,
     });
 
     cleanup = () => gamesApi.unregisterGame('checkers');

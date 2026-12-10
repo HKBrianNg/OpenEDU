@@ -1,0 +1,28 @@
+{
+  "id": "chinese-writing",
+  "name": "Chinese Writing",
+  "nameI18n": {
+    "zh-CN": "汉字书写",
+    "zh-TW": "漢字書寫",
+    "en": "Chinese Writing"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "chinese",
+  "publisher": "OpenEDU Labs",
+  "description": "汉字书写插件：1600 个小学常用字，支持笔顺演示、描红、默写、简繁切换与字帖打印。",
+  "descriptionI18n": {
+    "zh-CN": "汉字书写插件：1600 个小学常用字，支持笔顺演示、描红、默写、简繁切换与字帖打印。",
+    "zh-TW": "漢字書寫外掛：1600 個小學常用字，支援筆順示範、描紅、默寫、簡繁切換與字帖列印。",
+    "en": "Chinese writing plugin: 1600 primary-school characters with stroke animation, tracing, dictation, simplified/traditional scripts and printable copybooks."
+  },
+  "icon": "✏️",
+  "downloads": 9600,
+  "rating": 4.8,
+  "ratingCount": 74,
+  "publishedAt": "2026-12-09",
+  "lastUpdated": "2026-12-09",
+  "categories": ["chinese", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

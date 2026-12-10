@@ -1,0 +1,30 @@
+{
+  "id": "english-shorts",
+  "name": "Short Phrases",
+  "nameI18n": {
+    "zh-CN": "英文短句",
+    "zh-TW": "英文短句",
+    "en": "Short Phrases"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "english",
+  "publisher": "OpenEDU Labs",
+  "description": "native 脱口而出的两三词口语反应。",
+  "descriptionI18n": {
+    "zh-CN": "native 脱口而出的两三词口语反应。",
+    "zh-TW": "native 脫口而出的兩三詞口語反應。",
+    "en": "Native short spoken phrases."
+  },
+  "icon": "💬",
+  "downloads": 1900,
+  "rating": 4.6,
+  "ratingCount": 19,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/EnglishShorts/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/EnglishShorts/content",
+  "categories": ["english", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

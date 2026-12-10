@@ -1,0 +1,31 @@
+{
+  "id": "web-admin-dbtest",
+  "name": "DB Connection Test",
+  "nameI18n": {
+    "zh-CN": "数据库测试",
+    "zh-TW": "資料庫測試",
+    "en": "DB Connection Test"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "web-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "数据库测试：一键自检数据库连接，查看状态、延迟与响应详情。",
+  "descriptionI18n": {
+    "zh-CN": "数据库测试：一键自检数据库连接，查看状态、延迟与响应详情。",
+    "zh-TW": "資料庫測試：一鍵自我檢查資料庫連線，查看狀態、延遲與回應詳情。",
+    "en": "Test the database connection and inspect status, latency and response details."
+  },
+  "icon": "🎯",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "web-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

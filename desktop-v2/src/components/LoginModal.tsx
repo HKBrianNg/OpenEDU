@@ -1,4 +1,5 @@
-import { App, Alert, Button, Form, Input, Modal, Typography } from 'antd';
+import { useState } from 'react';
+import { App, Button, Form, Input, Modal, Typography } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuth, useLocale } from '../store/appContext';
 
@@ -19,12 +20,22 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   const { login } = useAuth();
   const { message } = App.useApp();
   const [form] = Form.useForm<LoginForm>();
+  const [loading, setLoading] = useState(false);
 
-  const handleFinish = (values: LoginForm) => {
-    login(values.email, values.password);
-    message.success(t('auth.success'));
-    form.resetFields();
-    onClose();
+  const handleFinish = async (values: LoginForm) => {
+    setLoading(true);
+    try {
+      const result = await login(values.email, values.password);
+      if (result.ok) {
+        message.success(t('auth.success'));
+        form.resetFields();
+        onClose();
+        return;
+      }
+      message.error(t(result.code ? 'auth.loginFailed' : 'auth.networkError'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -32,14 +43,13 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
       <Title level={3} style={{ textAlign: 'center' }}>
         {t('auth.title')}
       </Title>
-      <Alert type="info" showIcon title={t('auth.demoNote')} style={{ marginBottom: 16 }} />
       <Form form={form} layout="vertical" onFinish={handleFinish} autoComplete="off">
         <Form.Item
           name="email"
           label={t('auth.email')}
           rules={[
             { required: true, message: t('auth.emailRequired') },
-            { type: 'email', message: t('auth.emailRequired') },
+            { type: 'email', message: t('auth.emailInvalid') },
           ]}
         >
           <Input size="large" prefix={<UserOutlined />} />
@@ -51,7 +61,7 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
         >
           <Input.Password size="large" prefix={<LockOutlined />} />
         </Form.Item>
-        <Button type="primary" htmlType="submit" size="large" block>
+        <Button type="primary" htmlType="submit" size="large" block loading={loading}>
           {t('auth.loginButton')}
         </Button>
       </Form>

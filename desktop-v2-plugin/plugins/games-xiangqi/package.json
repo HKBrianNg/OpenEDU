@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/games-xiangqi",
+  "version": "0.1.0",
+  "description": "Chinese Xiangqi game plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

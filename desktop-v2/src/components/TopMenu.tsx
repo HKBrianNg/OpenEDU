@@ -12,6 +12,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import type { PluginMenuEntry } from '../../../desktop-v2-plugin/shared/pluginTypes';
+import { isAdminRoute, isAdminSession } from '../adminAccess';
 import { useAuth, useLocale, useTheme } from '../store/appContext';
 import { LoginModal } from './LoginModal';
 import { PreferencesModal } from './PreferencesModal';
@@ -63,10 +64,14 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
   const { message } = App.useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
+  const isAdmin = isAdminSession(user, isAuthenticated);
+  const visiblePluginMenus = pluginMenus.filter(
+    (menu) => isAdmin || !isAdminRoute(menu.route),
+  );
 
   const navItems: MenuProps['items'] = [
     { key: '/', label: t('shell.home') },
-    ...(buildPluginMenuItems(pluginMenus) ?? []),
+    ...(buildPluginMenuItems(visiblePluginMenus) ?? []),
   ];
 
   const settingItems: MenuProps['items'] = [
@@ -92,12 +97,6 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
       label: isDark ? t('shell.light') : t('shell.dark'),
       onClick: toggleTheme,
     },
-    {
-      key: 'preferences',
-      icon: <SettingOutlined />,
-      label: t('shell.preferences'),
-      onClick: () => setPrefOpen(true),
-    },
   ];
 
   const userItems: MenuProps['items'] = [
@@ -120,6 +119,7 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
       label: t('shell.logout'),
       onClick: () => {
         logout();
+        setPrefOpen(false);
         message.success(t('shell.logout'));
         onHome();
       },

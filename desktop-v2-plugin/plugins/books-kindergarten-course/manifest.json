@@ -1,0 +1,30 @@
+{
+  "id": "books-kindergarten-course",
+  "name": "Kindergarten Chinese Lesson 1",
+  "nameI18n": {
+    "zh-CN": "幼稚园中文课程1",
+    "zh-TW": "幼稚園中文課程1",
+    "en": "Kindergarten Chinese Lesson 1"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "books",
+  "publisher": "OpenEDU Labs",
+  "description": "幼稚园中文课程1：按章节阅读，支持点读朗读与单文件 HTML 导出。",
+  "descriptionI18n": {
+    "zh-CN": "幼稚园中文课程1：按章节阅读，支持点读朗读与单文件 HTML 导出。",
+    "zh-TW": "幼稚園中文課程1：按章節閱讀，支援點讀朗讀與單檔 HTML 匯出。",
+    "en": "Read Kindergarten Chinese Lesson 1 by chapter with tap-to-read audio and single-file HTML export."
+  },
+  "icon": "📖",
+  "downloads": 5200,
+  "rating": 4.6,
+  "ratingCount": 26,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/Books/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/Books/content/KindergartenChineseLesson1",
+  "categories": ["books", "reading"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/english-shorts",
+  "version": "0.1.0",
+  "description": "English short phrases plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

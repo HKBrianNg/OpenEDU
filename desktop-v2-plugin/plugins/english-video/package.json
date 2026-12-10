@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/english-video",
+  "version": "0.1.0",
+  "description": "English video learning plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

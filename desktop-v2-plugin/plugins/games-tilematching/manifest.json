@@ -1,11 +1,21 @@
 {
   "id": "games-tilematching",
   "name": "Tile Matching",
+  "nameI18n": {
+    "zh-CN": "麻将配对",
+    "zh-TW": "麻將配對",
+    "en": "Tile Matching"
+  },
   "version": "0.1.0",
   "minAppVersion": "0.1.0",
   "entitlement": "games",
   "publisher": "OpenEDU Labs",
   "description": "麻将配对插件：找出可配对的牌并清空牌阵。",
+  "descriptionI18n": {
+    "zh-CN": "麻将配对插件：找出可配对的牌并清空牌阵。",
+    "zh-TW": "麻將配對外掛：找出可配對的牌並清空牌陣。",
+    "en": "Match all pairs and clear the board."
+  },
   "icon": "🀄",
   "downloads": 15400,
   "rating": 4.8,

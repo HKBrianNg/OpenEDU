@@ -1,0 +1,30 @@
+{
+  "id": "english-wordbank",
+  "name": "Word Bank",
+  "nameI18n": {
+    "zh-CN": "英文字库",
+    "zh-TW": "英文字庫",
+    "en": "Word Bank"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "english",
+  "publisher": "OpenEDU Labs",
+  "description": "分级单词，看图记词，单词拼写练习。",
+  "descriptionI18n": {
+    "zh-CN": "分级单词，看图记词，单词拼写练习。",
+    "zh-TW": "分級單字，看圖記詞，單字拼寫練習。",
+    "en": "Graded vocabulary, picture word learning and spelling practice."
+  },
+  "icon": "🔤",
+  "downloads": 4200,
+  "rating": 4.8,
+  "ratingCount": 28,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/EnglishWord/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/EnglishWord",
+  "categories": ["english", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

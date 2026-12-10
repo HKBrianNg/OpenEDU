@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { App, Modal, Select, Switch, Tabs } from 'antd';
-import { useLocale, useTheme } from '../store/appContext';
+import { useAuth, useLocale, useTheme } from '../store/appContext';
 import type { Locale } from '../i18n';
 
-const PREF_KEY = 'openedu-v2-preferences';
+const PREF_KEY_PREFIX = 'openedu-v2-preferences';
 
 interface Preferences {
   emailNotify: boolean;
@@ -19,9 +19,10 @@ const DEFAULT_PREFS: Preferences = {
   showEmail: false,
 };
 
-function loadPreferences(): Preferences {
+function loadPreferences(key: string | null): Preferences {
+  if (!key) return DEFAULT_PREFS;
   try {
-    const raw = localStorage.getItem(PREF_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<Preferences>) } : DEFAULT_PREFS;
   } catch {
     return DEFAULT_PREFS;
@@ -36,18 +37,25 @@ interface PreferencesModalProps {
 export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
   const { t, locale, setLocale } = useLocale();
   const { isDark, setTheme } = useTheme();
+  const { user, isAuthenticated } = useAuth();
   const { message } = App.useApp();
-  const [prefs, setPrefs] = useState<Preferences>(() => loadPreferences());
+  const prefKey = isAuthenticated && user ? `${PREF_KEY_PREFIX}:${user.email}` : null;
+  const [prefs, setPrefs] = useState<Preferences>(() => loadPreferences(prefKey));
 
   useEffect(() => {
-    if (open) setPrefs(loadPreferences());
-  }, [open]);
+    if (open && prefKey) setPrefs(loadPreferences(prefKey));
+  }, [open, prefKey]);
+
+  useEffect(() => {
+    if (!prefKey) onClose();
+  }, [prefKey, onClose]);
 
   const patch = (next: Partial<Preferences>) => setPrefs((prev) => ({ ...prev, ...next }));
 
   const handleSave = () => {
+    if (!prefKey) return;
     try {
-      localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
+      localStorage.setItem(prefKey, JSON.stringify(prefs));
       message.success(t('prefs.saved'));
       onClose();
     } catch {
@@ -116,7 +124,7 @@ export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
   ];
 
   return (
-    <Modal open={open} onCancel={onClose} onOk={handleSave} okText={t('prefs.save')} cancelText={t('prefs.close')} width={560} destroyOnHidden>
+    <Modal open={open && Boolean(prefKey)} onCancel={onClose} onOk={handleSave} okText={t('prefs.save')} cancelText={t('prefs.close')} width={560} destroyOnHidden>
       <Tabs items={items} />
     </Modal>
   );

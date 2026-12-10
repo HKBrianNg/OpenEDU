@@ -1,0 +1,30 @@
+{
+  "id": "science-junior-encyclopedia",
+  "name": "Junior Encyclopedia",
+  "nameI18n": {
+    "zh-CN": "少儿百科",
+    "zh-TW": "少兒百科",
+    "en": "Junior Encyclopedia"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "science",
+  "publisher": "OpenEDU Labs",
+  "description": "少儿百科：按分类探索世界，图文详情与浏览器朗读。",
+  "descriptionI18n": {
+    "zh-CN": "少儿百科：按分类探索世界，图文详情与浏览器朗读。",
+    "zh-TW": "少兒百科：按分類探索世界，圖文詳情與瀏覽器朗讀。",
+    "en": "Explore the world by category with illustrated details and browser read-aloud."
+  },
+  "icon": "🌍",
+  "downloads": 3600,
+  "rating": 4.7,
+  "ratingCount": 26,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/JuniorEncyclopedia/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/JuniorEncyclopedia/content",
+  "categories": ["science", "reading"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

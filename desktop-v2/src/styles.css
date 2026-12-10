@@ -29,3 +29,37 @@ body {
 .core-menu .ant-menu-item-icon {
   margin-inline-end: 4px;
 }
+
+/* ─── custom scrollbar utility ─── */
+.custom-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #c1c1c1 transparent;
+}
+.custom-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background-color: #c1c1c1;
+  border-radius: 4px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ─── 全局 Tab 壳：pane 撑满内容区，各 Tab 独立滚动 ─── */
+.tab-shell {
+  height: 100%;
+}
+.tab-shell > .ant-tabs-nav,
+.tab-shell > div > .ant-tabs-nav {
+  margin: 0 0 8px 0;
+  flex-shrink: 0;
+}
+.tab-shell .ant-tabs-body-holder {
+  position: relative;
+  overflow: hidden;
+}
+.tab-shell .ant-tabs-body,
+.tab-shell .ant-tabs-content {
+  height: 100%;
+}

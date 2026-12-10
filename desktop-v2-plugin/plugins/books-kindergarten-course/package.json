@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/books-kindergarten-course",
+  "version": "0.1.0",
+  "description": "Kindergarten Chinese Lesson 1 plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

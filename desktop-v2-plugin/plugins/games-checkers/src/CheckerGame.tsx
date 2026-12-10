@@ -86,8 +86,6 @@ export function CheckerGame({ t }: { t: Translate }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '20px', fontFamily: 'sans-serif' }}>
-      <h2>{t('checker.title')}</h2>
-
       <div style={{ marginBottom: '15px', fontSize: '18px', fontWeight: 'bold' }}>
         {winner ? (
           <span style={{ color: winner === 'red' ? '#dc3545' : '#007bff' }}>

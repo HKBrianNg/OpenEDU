@@ -1,0 +1,30 @@
+{
+  "id": "music-en-pop",
+  "name": "English Pop Songs",
+  "nameI18n": {
+    "zh-CN": "英文流行歌",
+    "zh-TW": "英文流行歌",
+    "en": "English Pop Songs"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "music",
+  "publisher": "OpenEDU Labs",
+  "description": "英文流行歌：经典英文流行金曲，支持歌词同步与音量控制。",
+  "descriptionI18n": {
+    "zh-CN": "英文流行歌：经典英文流行金曲，支持歌词同步与音量控制。",
+    "zh-TW": "英文流行歌：經典英文流行金曲，支援歌詞同步與音量控制。",
+    "en": "Classic English pop hits with synced lyrics and volume control."
+  },
+  "icon": "🎧",
+  "downloads": 3000,
+  "rating": 4.8,
+  "ratingCount": 18,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/EnglishSongs/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/EnglishSongs",
+  "categories": ["music", "songs"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

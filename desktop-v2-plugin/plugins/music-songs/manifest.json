@@ -1,0 +1,29 @@
+{
+  "id": "music-songs",
+  "name": "Songs Library",
+  "nameI18n": {
+    "zh-CN": "歌曲库",
+    "zh-TW": "歌曲庫",
+    "en": "Songs Library"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "music",
+  "publisher": "OpenEDU Labs",
+  "description": "音乐插件：中文儿歌、中文流行、英文儿歌和英文流行歌曲，支持歌词同步与音量控制。",
+  "descriptionI18n": {
+    "zh-CN": "音乐插件：中文儿歌、中文流行、英文儿歌和英文流行歌曲，支持歌词同步与音量控制。",
+    "zh-TW": "音樂外掛：中文兒歌、中文流行、英文兒歌和英文流行歌曲，支援歌詞同步與音量控制。",
+    "en": "Music plugin: Chinese and English nursery rhymes and pop songs with synced lyrics and volume control."
+  },
+  "icon": "🎵",
+  "downloads": 11200,
+  "rating": 4.7,
+  "ratingCount": 76,
+  "publishedAt": "2026-12-09",
+  "lastUpdated": "2026-12-09",
+  "categories": ["music", "songs"],
+  "enabled": false,
+  "hidden": true,
+  "entry": "src/index.tsx"
+}

@@ -1,0 +1,30 @@
+{
+  "id": "sports-video",
+  "name": "Sports Shorts (YouTube)",
+  "nameI18n": {
+    "zh-CN": "体育短片 (YouTube)",
+    "zh-TW": "體育短片 (YouTube)",
+    "en": "Sports Shorts (YouTube)"
+  },
+  "version": "0.1.1",
+  "minAppVersion": "0.1.0",
+  "entitlement": "sports",
+  "publisher": "OpenEDU Labs",
+  "description": "YouTube 体育短片：按高尔夫、篮球、足球、健身等项目浏览并站内播放。",
+  "descriptionI18n": {
+    "zh-CN": "YouTube 体育短片：按高尔夫、篮球、足球、健身等项目浏览并站内播放。",
+    "zh-TW": "YouTube 體育短片：按高爾夫、籃球、足球、健身等項目瀏覽並站內播放。",
+    "en": "YouTube sports shorts: browse and play inline by golf, basketball, football, fitness and more."
+  },
+  "icon": "▶️",
+  "downloads": 8600,
+  "rating": 4.6,
+  "ratingCount": 57,
+  "publishedAt": "2026-12-09",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/SportsVideo/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/SportsVideo",
+  "categories": ["sports", "video"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

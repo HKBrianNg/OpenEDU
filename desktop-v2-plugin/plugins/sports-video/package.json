@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/sports-video",
+  "version": "0.1.1",
+  "description": "YouTube sports video plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

@@ -1,5 +1,9 @@
 import { app, BrowserWindow } from 'electron';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { registerUserProfileIpc } from './userProfiles';
+
+const mainDir = path.dirname(fileURLToPath(import.meta.url));
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -11,6 +15,7 @@ function createWindow(): void {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      preload: path.join(mainDir, 'preload.mjs'),
     },
   });
 
@@ -18,11 +23,12 @@ function createWindow(): void {
   if (devUrl) {
     void win.loadURL(devUrl);
   } else {
-    void win.loadFile(path.join(__dirname, '../dist/index.html'));
+    void win.loadFile(path.join(mainDir, '../dist/index.html'));
   }
 }
 
 void app.whenReady().then(() => {
+  registerUserProfileIpc();
   createWindow();
 
   app.on('activate', () => {

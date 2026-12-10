@@ -1,0 +1,30 @@
+{
+  "id": "science-knowledge",
+  "name": "Science Knowledge Base",
+  "nameI18n": {
+    "zh-CN": "科学知识库",
+    "zh-TW": "科學知識庫",
+    "en": "Science Knowledge Base"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "science",
+  "publisher": "OpenEDU Labs",
+  "description": "科学知识库：按主题浏览图文知识，支持点读朗读与粤语切换。",
+  "descriptionI18n": {
+    "zh-CN": "科学知识库：按主题浏览图文知识，支持点读朗读与粤语切换。",
+    "zh-TW": "科學知識庫：按主題瀏覽圖文知識，支援點讀朗讀與粵語切換。",
+    "en": "Browse illustrated knowledge by topic with tap-to-read audio and Cantonese switching."
+  },
+  "icon": "📚",
+  "downloads": 5800,
+  "rating": 4.8,
+  "ratingCount": 38,
+  "publishedAt": "2026-12-09",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/KnowledgeBase/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/KnowledgeBase/content",
+  "categories": ["science", "reading"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

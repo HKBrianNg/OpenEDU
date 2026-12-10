@@ -1,11 +1,21 @@
 {
   "id": "games-checkers",
   "name": "Checkers",
+  "nameI18n": {
+    "zh-CN": "波子棋",
+    "zh-TW": "波子棋",
+    "en": "Chinese Checkers"
+  },
   "version": "0.1.0",
   "minAppVersion": "0.1.0",
   "entitlement": "games",
   "publisher": "OpenEDU Labs",
   "description": "波子棋插件：与本地 AI 对弈的跳棋游戏。",
+  "descriptionI18n": {
+    "zh-CN": "波子棋插件：与本地 AI 对弈的跳棋游戏。",
+    "zh-TW": "波子棋外掛：與本地 AI 對弈的跳棋遊戲。",
+    "en": "A checkers game against a local AI."
+  },
   "icon": "🔵",
   "downloads": 8600,
   "rating": 4.5,

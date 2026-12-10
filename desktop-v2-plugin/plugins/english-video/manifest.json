@@ -1,0 +1,30 @@
+{
+  "id": "english-video",
+  "name": "Learn via Videos",
+  "nameI18n": {
+    "zh-CN": "看短片学英文",
+    "zh-TW": "看短片學英文",
+    "en": "Learn via Videos"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "english",
+  "publisher": "OpenEDU Labs",
+  "description": "按年级挑选英文短片，边看边练。",
+  "descriptionI18n": {
+    "zh-CN": "按年级挑选英文短片，边看边练。",
+    "zh-TW": "按年級挑選英文短片，邊看邊練。",
+    "en": "Watch and practice by grade."
+  },
+  "icon": "🎬",
+  "downloads": 3000,
+  "rating": 4.8,
+  "ratingCount": 21,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/EnglishVideo/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/EnglishVideo",
+  "categories": ["english", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

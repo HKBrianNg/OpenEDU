@@ -1,6 +1,7 @@
 import { Grid } from 'antd';
+import { isAdminEntitlement, isAdminSession } from '../adminAccess';
 import { ModuleCard } from '../components/ModuleCard';
-import { useLocale } from '../store/appContext';
+import { useAuth, useLocale } from '../store/appContext';
 import { PLUGIN_SLOTS } from '../pluginSlots';
 
 const { useBreakpoint } = Grid;
@@ -12,6 +13,11 @@ interface HomePageProps {
 export function HomePage({ onNavigate }: HomePageProps) {
   const screens = useBreakpoint();
   const { t } = useLocale();
+  const { user, isAuthenticated } = useAuth();
+  const isAdmin = isAdminSession(user, isAuthenticated);
+  const visibleSlots = PLUGIN_SLOTS.filter(
+    (slot) => isAdmin || !isAdminEntitlement(slot.entitlement),
+  );
 
   const cols = screens.xs ? 1 : screens.md ? 4 : screens.sm ? 2 : 1;
 
@@ -24,7 +30,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           gap: 12,
         }}
       >
-        {PLUGIN_SLOTS.map((slot) => (
+        {visibleSlots.map((slot) => (
           <ModuleCard
             key={slot.id}
             icon={<span>{slot.icon}</span>}

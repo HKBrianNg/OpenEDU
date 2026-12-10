@@ -1,0 +1,9 @@
+{
+  "name": "@openedu/web-admin-logs",
+  "version": "0.1.0",
+  "description": "API Logs plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

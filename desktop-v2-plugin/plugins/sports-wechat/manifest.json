@@ -1,0 +1,30 @@
+{
+  "id": "sports-wechat",
+  "name": "Sports Shorts (WeChat)",
+  "nameI18n": {
+    "zh-CN": "体育短片 (WeChat)",
+    "zh-TW": "體育短片 (WeChat)",
+    "en": "Sports Shorts (WeChat)"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "sports",
+  "publisher": "OpenEDU Labs",
+  "description": "微信视频号体育短片：按项目浏览并打开原视频观看。",
+  "descriptionI18n": {
+    "zh-CN": "微信视频号体育短片：按项目浏览并打开原视频观看。",
+    "zh-TW": "微信視頻號體育短片：按項目瀏覽並開啟原影片觀看。",
+    "en": "WeChat Channels sports shorts: browse by topic and open the original clips."
+  },
+  "icon": "📱",
+  "downloads": 5200,
+  "rating": 4.5,
+  "ratingCount": 31,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/SportsVideo/dataWeChat.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/SportsVideo",
+  "categories": ["sports", "video"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

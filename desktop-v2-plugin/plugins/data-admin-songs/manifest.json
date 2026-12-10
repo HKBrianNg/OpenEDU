@@ -1,0 +1,31 @@
+{
+  "id": "data-admin-songs",
+  "name": "Songs Admin",
+  "nameI18n": {
+    "zh-CN": "歌曲管理",
+    "zh-TW": "歌曲管理",
+    "en": "Songs Admin"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "歌曲管理：歌词、音频、搜索与线上导入。",
+  "descriptionI18n": {
+    "zh-CN": "歌曲管理：歌词、音频、搜索与线上导入。",
+    "zh-TW": "歌曲管理：歌詞、音訊、搜尋與線上匯入。",
+    "en": "Manage song lyrics, audio, search and online import."
+  },
+  "icon": "🎵",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

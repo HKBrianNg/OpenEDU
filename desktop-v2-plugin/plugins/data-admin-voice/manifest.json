@@ -1,0 +1,31 @@
+{
+  "id": "data-admin-voice",
+  "name": "Voice Admin",
+  "nameI18n": {
+    "zh-CN": "语音管理",
+    "zh-TW": "語音管理",
+    "en": "Voice Admin"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "语音管理：批量生成课程朗读音频并即时试听。",
+  "descriptionI18n": {
+    "zh-CN": "语音管理：批量生成课程朗读音频并即时试听。",
+    "zh-TW": "語音管理：批次產生課程朗讀音訊並即時試聽。",
+    "en": "Generate course narration audio in bulk and preview it."
+  },
+  "icon": "🔊",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

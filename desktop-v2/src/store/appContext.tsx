@@ -109,7 +109,7 @@ export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
 }
 
-// ── Auth (platform shell demo) ──────────────────────────────────────────────
+// ── Auth (local UserProfile JSON via IPC / dev API) ─────────────────────────
 
 const USER_KEY = 'openedu-v2-user';
 const TOKEN_KEY = 'openedu-v2-token';
@@ -121,20 +121,53 @@ export interface AuthUser {
   role: string;
 }
 
+interface LoginResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  token?: string;
+  user?: AuthUser;
+}
+
+interface RestoreSessionResult {
+  ok: boolean;
+  code?: string;
+  role?: string;
+  user?: AuthUser;
+}
+
+type IpcBridge = {
+  invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
+};
+
+async function invokeProfile<T>(channel: string, payload: Record<string, unknown>): Promise<T> {
+  const bridge = (window as Window & { ipcRenderer?: IpcBridge }).ipcRenderer;
+  if (bridge) return (await bridge.invoke(channel, payload)) as T;
+
+  const route = `/api/profile/${channel.replace('profile:', '')}`;
+  const response = await fetch(route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => void;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   token: null,
   isAuthenticated: false,
-  login: () => {},
-  logout: () => {},
+  login: async () => ({ ok: false }),
+  logout: async () => {},
 });
 
 function loadUser(): AuthUser | null {
@@ -153,27 +186,70 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => loadUser());
   const [token, setToken] = useState<string | null>(() => readStored(TOKEN_KEY));
 
-  const login = (email: string, _password: string) => {
-    const nickname = email.split('@')[0] || 'User';
-    const nextUser: AuthUser = {
-      id: `local-${Date.now()}`,
-      email,
-      nickname,
-      role: 'user',
-    };
-    const nextToken = `demo-${Date.now()}`;
+  const applySession = useCallback((nextToken: string, nextUser: AuthUser) => {
     setUser(nextUser);
     setToken(nextToken);
     writeStored(USER_KEY, JSON.stringify(nextUser));
     writeStored(TOKEN_KEY, nextToken);
-  };
+  }, []);
 
-  const logout = () => {
+  const clearSession = useCallback(() => {
     setUser(null);
     setToken(null);
     removeStored(USER_KEY);
     removeStored(TOKEN_KEY);
-  };
+  }, []);
+
+  const login = useCallback(
+    async (email: string, password: string): Promise<LoginResult> => {
+      try {
+        const result = await invokeProfile<LoginResult>('profile:login', {
+          identifier: email,
+          password,
+        });
+        if (result.ok && result.token && result.user) {
+          applySession(result.token, result.user);
+          return { ok: true, token: result.token, user: result.user };
+        }
+        return { ok: false, code: result.code, message: result.message };
+      } catch (error) {
+        return { ok: false, message: (error as Error)?.message || 'unavailable' };
+      }
+    },
+    [applySession],
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await invokeProfile<{ ok: boolean }>('profile:logout', {});
+    } finally {
+      clearSession();
+    }
+  }, [clearSession]);
+
+  useEffect(() => {
+    const savedToken = token;
+    const savedUser = user;
+    if (!savedToken || !savedUser) return;
+    let cancelled = false;
+    void invokeProfile<RestoreSessionResult>('profile:restore-session', {
+      token: savedToken,
+      id: savedUser.id,
+    })
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok && result.user) applySession(savedToken, result.user);
+        else if (!result.ok) clearSession();
+      })
+      .catch(() => {
+        // 离线时保留缓存会话，避免本地档案暂时不可用时把用户踢出。
+      });
+    return () => {
+      cancelled = true;
+    };
+    // 只在首次挂载时恢复会话。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -191,6 +267,11 @@ export function useAuth(): AuthContextValue {
 // ── Subscription (platform demo) ────────────────────────────────────────────
 
 const SUBSCRIPTIONS_KEY = 'openedu-v2-subscriptions';
+
+/** 每个插件独立订阅；卸载插件时会撤销这个 key。 */
+export function pluginSubscriptionKey(pluginId: string): string {
+  return `plugin:${pluginId}`;
+}
 
 interface SubscriptionContextValue {
   entitlements: string[];

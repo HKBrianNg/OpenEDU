@@ -1,0 +1,30 @@
+{
+  "id": "music-cn-nursery",
+  "name": "Chinese Nursery Rhymes",
+  "nameI18n": {
+    "zh-CN": "中文儿歌",
+    "zh-TW": "中文兒歌",
+    "en": "Chinese Nursery Rhymes"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "music",
+  "publisher": "OpenEDU Labs",
+  "description": "中文儿歌：经典儿歌，听歌学语言，支持歌词同步与音量控制。",
+  "descriptionI18n": {
+    "zh-CN": "中文儿歌：经典儿歌，听歌学语言，支持歌词同步与音量控制。",
+    "zh-TW": "中文兒歌：經典兒歌，聽歌學語言，支援歌詞同步與音量控制。",
+    "en": "Classic Chinese nursery rhymes with synced lyrics and volume control."
+  },
+  "icon": "🧸",
+  "downloads": 3200,
+  "rating": 4.7,
+  "ratingCount": 21,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/ChineseSongs/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/ChineseSongs",
+  "categories": ["music", "songs"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

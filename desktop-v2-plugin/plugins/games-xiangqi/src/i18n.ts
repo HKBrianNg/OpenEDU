@@ -1,0 +1,81 @@
+import {
+  createPluginTranslator,
+  type PluginMessages,
+  type PluginTranslate,
+} from '../../../shared/pluginI18n';
+import type { PluginContext } from '../../../shared/pluginTypes';
+
+export type Translate = PluginTranslate;
+
+const messages: PluginMessages = {
+  'zh-CN': {
+    'xiangqi.title': '中国象棋',
+    'xiangqi.desc': '经典中国传统棋类，红黑双方对弈，将死对方将帅获得胜利。',
+    'xiangqi.description': '经典中国传统棋类，红黑双方对弈，将死对方将帅获得胜利。',
+    'xiangqi.tags.chess': '棋类',
+    'xiangqi.tags.strategy': '策略',
+    'xiangqi.tags.pvp': '对战',
+    'xiangqi.status.redTurn': '红方走棋',
+    'xiangqi.status.blackTurn': '黑方走棋',
+    'xiangqi.status.redWin': '红方胜！',
+    'xiangqi.status.blackWin': '黑方胜！',
+    'xiangqi.status.redWinStalemate': '红方胜（黑方欠行）',
+    'xiangqi.status.blackWinStalemate': '黑方胜（红方欠行）',
+    'xiangqi.board.chuHe': '楚 河',
+    'xiangqi.board.hanJie': '汉 界',
+    'xiangqi.btn.newGame': '重新开始',
+    'xiangqi.btn.undo': '悔棋',
+    'xiangqi.btn.aiToggle': '人机对战：',
+    'xiangqi.btn.aiOn': '开',
+    'xiangqi.btn.aiOff': '关',
+    'xiangqi.btn.exitLobby': '返回大厅',
+  },
+  'zh-TW': {
+    'xiangqi.title': '中國象棋',
+    'xiangqi.desc': '經典中國傳統棋類，紅黑雙方對弈，將死對方將帥獲得勝利。',
+    'xiangqi.description': '經典中國傳統棋類，紅黑雙方對弈，將死對方將帥獲得勝利。',
+    'xiangqi.tags.chess': '棋類',
+    'xiangqi.tags.strategy': '策略',
+    'xiangqi.tags.pvp': '對戰',
+    'xiangqi.status.redTurn': '紅方走棋',
+    'xiangqi.status.blackTurn': '黑方走棋',
+    'xiangqi.status.redWin': '紅方勝！',
+    'xiangqi.status.blackWin': '黑方勝！',
+    'xiangqi.status.redWinStalemate': '紅方勝（黑方欠行）',
+    'xiangqi.status.blackWinStalemate': '黑方勝（紅方欠行）',
+    'xiangqi.board.chuHe': '楚 河',
+    'xiangqi.board.hanJie': '漢 界',
+    'xiangqi.btn.newGame': '重新開始',
+    'xiangqi.btn.undo': '悔棋',
+    'xiangqi.btn.aiToggle': '人機對戰：',
+    'xiangqi.btn.aiOn': '開',
+    'xiangqi.btn.aiOff': '關',
+    'xiangqi.btn.exitLobby': '返回大廳',
+  },
+  en: {
+    'xiangqi.title': 'Chinese Chess',
+    'xiangqi.desc': 'A classic Chinese board game. Checkmate the opposing general to win.',
+    'xiangqi.description': 'A classic Chinese board game. Checkmate the opposing general to win.',
+    'xiangqi.tags.chess': 'Chess',
+    'xiangqi.tags.strategy': 'Strategy',
+    'xiangqi.tags.pvp': 'PvP',
+    'xiangqi.status.redTurn': "Red's turn",
+    'xiangqi.status.blackTurn': "Black's turn",
+    'xiangqi.status.redWin': 'Red wins!',
+    'xiangqi.status.blackWin': 'Black wins!',
+    'xiangqi.status.redWinStalemate': 'Red wins (Black stalemated)',
+    'xiangqi.status.blackWinStalemate': 'Black wins (Red stalemated)',
+    'xiangqi.board.chuHe': 'Chu River',
+    'xiangqi.board.hanJie': 'Han Boundary',
+    'xiangqi.btn.newGame': 'New Game',
+    'xiangqi.btn.undo': 'Undo Move',
+    'xiangqi.btn.aiToggle': 'AI Opponent:',
+    'xiangqi.btn.aiOn': 'ON',
+    'xiangqi.btn.aiOff': 'OFF',
+    'xiangqi.btn.exitLobby': 'Back to Games',
+  },
+};
+
+export function createT(ctx: Pick<PluginContext, 'locale' | 't'>): Translate {
+  return createPluginTranslator(ctx.locale, messages, ctx.t);
+}

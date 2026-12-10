@@ -1,0 +1,31 @@
+{
+  "id": "data-admin-phone",
+  "name": "Phone Files Admin",
+  "nameI18n": {
+    "zh-CN": "手机文件",
+    "zh-TW": "手機檔案",
+    "en": "Phone Files Admin"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "手机文件：手机连接、档案传输、图片 OCR 与课程库编辑。",
+  "descriptionI18n": {
+    "zh-CN": "手机文件：手机连接、档案传输、图片 OCR 与课程库编辑。",
+    "zh-TW": "手機檔案：手機連線、檔案傳輸、圖片 OCR 與課程庫編輯。",
+    "en": "Manage phone connection, file transfer, image OCR and course library editing."
+  },
+  "icon": "📱",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

@@ -11,7 +11,7 @@ const plugin: PluginModule = {
     const gamesApi = ctx.getApi<GamesApi>('games-core');
     if (!gamesApi) throw new Error('games-tictactoe requires the platform games API');
 
-    const t = createT(ctx.t);
+    const t = createT(ctx);
     const title = t('tictactoe.title');
 
     gamesApi.registerGame({
@@ -25,7 +25,7 @@ const plugin: PluginModule = {
     ctx.registerRoute({
       path: '/games/tictactoe',
       title,
-      component: ({ ctx: routeCtx }) => <TicTacToe t={createT(routeCtx.t)} />,
+      component: ({ ctx: routeCtx }) => <TicTacToe t={createT(routeCtx)} />,
     });
 
     cleanup = () => gamesApi.unregisterGame('tictactoe');

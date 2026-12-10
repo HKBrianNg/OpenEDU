@@ -1,0 +1,30 @@
+{
+  "id": "books-kindergarten-songs",
+  "name": "Kindergarten Songs",
+  "nameI18n": {
+    "zh-CN": "幼稚园歌曲",
+    "zh-TW": "幼稚園歌曲",
+    "en": "Kindergarten Songs"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "books",
+  "publisher": "OpenEDU Labs",
+  "description": "幼稚园歌曲：按章节浏览歌曲，支持点读朗读与单文件 HTML 导出。",
+  "descriptionI18n": {
+    "zh-CN": "幼稚园歌曲：按章节浏览歌曲，支持点读朗读与单文件 HTML 导出。",
+    "zh-TW": "幼稚園歌曲：按章節瀏覽歌曲，支援點讀朗讀與單檔 HTML 匯出。",
+    "en": "Browse Kindergarten Songs by chapter with tap-to-read audio and single-file HTML export."
+  },
+  "icon": "🎶",
+  "downloads": 3400,
+  "rating": 4.7,
+  "ratingCount": 16,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/Books/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/Books/content/KindergartehSongs",
+  "categories": ["books", "songs"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

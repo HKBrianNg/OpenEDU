@@ -1,0 +1,30 @@
+{
+  "id": "data-admin",
+  "name": "Data Admin",
+  "nameI18n": {
+    "zh-CN": "資料管理",
+    "zh-TW": "資料管理",
+    "en": "Data Admin"
+  },
+  "version": "0.1.2",
+  "minAppVersion": "0.1.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "資料管理：本地数据仓库与 CDN 镜像对照，支持目录浏览、CDN 探测、清缓存、预览和文本比对。",
+  "descriptionI18n": {
+    "zh-CN": "資料管理：本地数据仓库与 CDN 镜像对照，支持目录浏览、CDN 探测、清缓存、预览和文本比对。",
+    "zh-TW": "資料管理：本機資料倉庫與 CDN 鏡像對照，支援目錄瀏覽、CDN 探測、清快取、預覽和文字比對。",
+    "en": "Browse the local repository and CDN mirror, probe CDN, purge cache, preview files and compare text."
+  },
+  "icon": "🗂️",
+  "downloads": 1200,
+  "rating": 4.5,
+  "ratingCount": 18,
+  "publishedAt": "2026-12-09",
+  "lastUpdated": "2026-12-10",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU",
+  "categories": ["data-admin", "management"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

@@ -1,0 +1,31 @@
+{
+  "id": "web-admin-logs",
+  "name": "API Logs",
+  "nameI18n": {
+    "zh-CN": "API 请求日志",
+    "zh-TW": "API 請求日誌",
+    "en": "API Logs"
+  },
+  "version": "0.1.0",
+  "minAppVersion": "0.1.0",
+  "entitlement": "web-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "API 请求日志：按方法与状态码筛选，查看请求/响应详情。",
+  "descriptionI18n": {
+    "zh-CN": "API 请求日志：按方法与状态码筛选，查看请求/响应详情。",
+    "zh-TW": "API 請求日誌：依方法與狀態碼篩選，查看請求/回應詳情。",
+    "en": "Filter API logs by method and status, and inspect request/response details."
+  },
+  "icon": "📜",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-10",
+  "lastUpdated": "2026-12-10",
+  "categories": [
+    "web-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

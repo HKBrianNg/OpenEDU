@@ -25,6 +25,7 @@ Thumbs.db
 
 # 前端构建产物
 frontend/dist/
+desktop-v2/release/
 
 # 测试覆盖率
 coverage/

@@ -390,6 +390,7 @@ function ShortQuizModal({
       finish();
       return;
     }
+    setSelected(null);
     setIdx((value) => value + 1);
   }, [finish, idx, pool.length]);
 

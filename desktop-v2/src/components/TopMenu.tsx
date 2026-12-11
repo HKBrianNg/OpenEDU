@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { App, Button, Dropdown, Layout, Menu, Space } from 'antd';
 import type { MenuProps } from 'antd';
 import {
-  AppstoreOutlined,
   GlobalOutlined,
   LoginOutlined,
   LogoutOutlined,
@@ -75,12 +74,6 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
   ];
 
   const settingItems: MenuProps['items'] = [
-    {
-      key: 'marketplace',
-      icon: <AppstoreOutlined />,
-      label: t('shell.marketplace'),
-      onClick: () => onNavigate('/marketplace'),
-    },
     {
       key: 'language',
       icon: <GlobalOutlined />,

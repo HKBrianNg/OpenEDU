@@ -46,6 +46,31 @@ body {
   background: transparent;
 }
 
+/* ─── 可拖曳调整宽度的 sidebar 分隔条 ─── */
+.sider-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.sider-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 2px;
+  height: 100%;
+  background: transparent;
+}
+.sider-resize-handle:hover::after,
+.sider-resize-handle[data-dragging='true']::after {
+  background: #4096ff;
+}
+
 /* ─── 全局 Tab 壳：pane 撑满内容区，各 Tab 独立滚动 ─── */
 .tab-shell {
   height: 100%;

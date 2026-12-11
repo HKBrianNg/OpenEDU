@@ -264,85 +264,11 @@ export function useAuth(): AuthContextValue {
   return useContext(AuthContext);
 }
 
-// ── Subscription (platform demo) ────────────────────────────────────────────
-
-const SUBSCRIPTIONS_KEY = 'openedu-v2-subscriptions';
-
-/** 每个插件独立订阅；卸载插件时会撤销这个 key。 */
-export function pluginSubscriptionKey(pluginId: string): string {
-  return `plugin:${pluginId}`;
-}
-
-interface SubscriptionContextValue {
-  entitlements: string[];
-  hasEntitlement: (key?: string) => boolean;
-  subscribe: (key: string) => void;
-  unsubscribe: (key: string) => void;
-}
-
-const SubscriptionContext = createContext<SubscriptionContextValue>({
-  entitlements: [],
-  hasEntitlement: () => false,
-  subscribe: () => {},
-  unsubscribe: () => {},
-});
-
-function readSubscriptions(): string[] {
-  const raw = readStored(SUBSCRIPTIONS_KEY);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === 'string')
-      : [];
-  } catch {
-    removeStored(SUBSCRIPTIONS_KEY);
-    return [];
-  }
-}
-
-export function SubscriptionProvider({ children }: { children: ReactNode }) {
-  const [entitlements, setEntitlements] = useState<string[]>(() => readSubscriptions());
-
-  const updateEntitlements = (updater: (current: string[]) => string[]) => {
-    setEntitlements((current) => {
-      const next = updater(current);
-      writeStored(SUBSCRIPTIONS_KEY, JSON.stringify(next));
-      return next;
-    });
-  };
-
-  const subscribe = (key: string) => {
-    if (!key) return;
-    updateEntitlements((current) => (current.includes(key) ? current : [...current, key]));
-  };
-
-  const unsubscribe = (key: string) => {
-    updateEntitlements((current) => current.filter((item) => item !== key));
-  };
-
-  const hasEntitlement = (key?: string) => Boolean(key && entitlements.includes(key));
-
-  return (
-    <SubscriptionContext.Provider
-      value={{ entitlements, hasEntitlement, subscribe, unsubscribe }}
-    >
-      {children}
-    </SubscriptionContext.Provider>
-  );
-}
-
-export function useSubscriptions(): SubscriptionContextValue {
-  return useContext(SubscriptionContext);
-}
-
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <LocaleProvider>
       <ThemeProvider>
-        <AuthProvider>
-          <SubscriptionProvider>{children}</SubscriptionProvider>
-        </AuthProvider>
+        <AuthProvider>{children}</AuthProvider>
       </ThemeProvider>
     </LocaleProvider>
   );

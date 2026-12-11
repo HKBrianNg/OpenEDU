@@ -1,17 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, Input, Select, Space, Tag, Typography } from 'antd';
-import { ArrowLeftOutlined, DownloadOutlined, SearchOutlined, StarFilled } from '@ant-design/icons';
+import { DownloadOutlined, SearchOutlined, StarFilled } from '@ant-design/icons';
 import { isAdminEntitlement, isAdminSession } from '../adminAccess';
 import type { PluginDescriptor } from '../pluginLoader';
 import type { PluginSlot } from '../pluginSlots';
 import { PLUGIN_SLOTS } from '../pluginSlots';
-import {
-  pluginSubscriptionKey,
-  useAuth,
-  useLocale,
-  useSubscriptions,
-  useTheme,
-} from '../store/appContext';
+import { useAuth, useLocale, useTheme } from '../store/appContext';
 
 const { Link, Paragraph, Text, Title } = Typography;
 
@@ -71,7 +65,6 @@ export function MarketplacePage({
   const { t } = useLocale();
   const { isDark } = useTheme();
   const { user, isAuthenticated } = useAuth();
-  const { hasEntitlement, subscribe } = useSubscriptions();
   const isAdmin = isAdminSession(user, isAuthenticated);
   const visibleSlots = PLUGIN_SLOTS.filter(
     (slot) => isAdmin || !isAdminEntitlement(slot.entitlement),
@@ -113,10 +106,7 @@ export function MarketplacePage({
     });
   }, [accessiblePlugins, moduleFilter, query, statusFilter]);
 
-  const isSubscribed = (plugin: PluginDescriptor): boolean =>
-    hasEntitlement(pluginSubscriptionKey(plugin.id));
-
-  const subscriptionActions = (plugin: PluginDescriptor) => {
+  const pluginActions = (plugin: PluginDescriptor) => {
     if (plugin.installed) {
       return (
         <Space size={8} wrap>
@@ -127,14 +117,6 @@ export function MarketplacePage({
             {t('marketplace.uninstall')}
           </Button>
         </Space>
-      );
-    }
-
-    if (!isSubscribed(plugin)) {
-      return (
-        <Button type="primary" onClick={() => subscribe(pluginSubscriptionKey(plugin.id))}>
-          {t('marketplace.subscribe')}
-        </Button>
       );
     }
 
@@ -196,12 +178,7 @@ export function MarketplacePage({
               {plugin.enabled ? t('marketplace.filterEnabled') : t('marketplace.filterDisabled')}
             </Tag>
           )}
-          {!plugin.installed && isSubscribed(plugin) && (
-            <Tag color="blue">{t('marketplace.subscribed')}</Tag>
-          )}
-          {!plugin.installed && !isSubscribed(plugin) && (
-            <Tag>{t('marketplace.filterUninstalled')}</Tag>
-          )}
+          {!plugin.installed && <Tag>{t('marketplace.filterUninstalled')}</Tag>}
         </div>
         <div
           style={{
@@ -269,8 +246,6 @@ export function MarketplacePage({
   }
 
   if (selected) {
-    const subscribed = isSubscribed(selected);
-
     return (
       <div
         style={{
@@ -285,15 +260,6 @@ export function MarketplacePage({
           overflow: 'hidden',
         }}
       >
-        <Button
-          type="text"
-          icon={<ArrowLeftOutlined />}
-          style={{ marginBottom: 8, color: muted, alignSelf: 'flex-start' }}
-          onClick={() => onNavigate('/marketplace')}
-        >
-          {t('marketplace.back')}
-        </Button>
-
         <div
           style={{
             display: 'flex',
@@ -360,86 +326,49 @@ export function MarketplacePage({
             <div style={{ flex: '1 1 420px', minWidth: 0 }}>
               <Space size={8} wrap>
                 <Title level={5} style={{ color: text, margin: 0 }}>
-                  {t('marketplace.subscriptionIntro')}
+                  {t('marketplace.featuresIntro')}
                 </Title>
-                <Tag color={subscribed ? 'blue' : 'default'}>
-                  {subscribed ? t('marketplace.subscribed') : t('marketplace.notSubscribed')}
-                </Tag>
                 {selected.installed && (
                   <Tag color={selected.enabled ? 'blue' : 'warning'}>
                     {selected.enabled ? t('marketplace.filterEnabled') : t('marketplace.filterDisabled')}
                   </Tag>
                 )}
               </Space>
-              <Paragraph style={{ color: muted, margin: '6px 0 0', fontSize: 12 }}>
-                {t('marketplace.subscriptionIntroText')}
-              </Paragraph>
-              <ul
-                style={{
-                  color: text,
-                  fontSize: 12,
-                  lineHeight: 1.5,
-                  margin: '4px 0 0',
-                  paddingLeft: 18,
-                }}
-              >
-                <li>{t('marketplace.benefitInstall')}</li>
-                <li>{t('marketplace.benefitToggle')}</li>
-                <li>{t('marketplace.benefitReinstall')}</li>
-              </ul>
-              <div
-                style={{
-                  borderTop: `1px solid ${border}`,
-                  marginTop: 8,
-                  paddingTop: 8,
-                }}
-              >
-                <Space size={6} wrap>
-                  <Text strong style={{ color: text, fontSize: 12 }}>
-                    {t('marketplace.featuresIntro')}
-                  </Text>
-                  {selected.categories.map((category) => (
-                    <Tag key={category}>{category}</Tag>
-                  ))}
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    {t('marketplace.version')}: {selected.version} ·{' '}
-                    {t('marketplace.lastUpdated')}: {selected.lastUpdated}
-                  </Text>
+              <Space size={6} wrap style={{ marginTop: 8 }}>
+                {selected.categories.map((category) => (
+                  <Tag key={category}>{category}</Tag>
+                ))}
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  {t('marketplace.version')}: {selected.version} ·{' '}
+                  {t('marketplace.lastUpdated')}: {selected.lastUpdated}
+                </Text>
+              </Space>
+              {(selected.dataUrl || selected.dataBrowserUrl) && (
+                <Space size={12} wrap style={{ marginTop: 8 }}>
+                  {selected.dataUrl && (
+                    <Link
+                      href={selected.dataUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={selected.dataUrl}
+                    >
+                      {t('marketplace.viewCdnData')}
+                    </Link>
+                  )}
+                  {selected.dataBrowserUrl && (
+                    <Link
+                      href={selected.dataBrowserUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={selected.dataBrowserUrl}
+                    >
+                      {t('marketplace.viewAllDataFiles')}
+                    </Link>
+                  )}
                 </Space>
-                {(selected.dataUrl || selected.dataBrowserUrl) && (
-                  <Space size={12} wrap style={{ marginTop: 8 }}>
-                    {selected.dataUrl && (
-                      <Link
-                        href={selected.dataUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={selected.dataUrl}
-                      >
-                        {t('marketplace.viewCdnData')}
-                      </Link>
-                    )}
-                    {selected.dataBrowserUrl && (
-                      <Link
-                        href={selected.dataBrowserUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={selected.dataBrowserUrl}
-                      >
-                        {t('marketplace.viewAllDataFiles')}
-                      </Link>
-                    )}
-                  </Space>
-                )}
-              </div>
-            </div>
-            <div style={{ flexShrink: 0, minWidth: 220 }}>
-              {subscriptionActions(selected)}
-              {!subscribed && !selected.installed && (
-                <div style={{ color: muted, fontSize: 12, marginTop: 8 }}>
-                  {t('marketplace.lockedHint')}
-                </div>
               )}
             </div>
+            <div style={{ flexShrink: 0, minWidth: 220 }}>{pluginActions(selected)}</div>
           </div>
         </div>
 

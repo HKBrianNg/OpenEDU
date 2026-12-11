@@ -1,42 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { PICTURE_EMOJI } from './data/pictureEmoji';
+import { CATEGORY_OPTIONS, GRADE_OPTIONS, WORD_PAIRS, type WordPair } from './data/words.generated';
 import type { Translate } from './i18n';
 
-type Player = 'A' | 'B';
-type Mode = 'ai' | 'local';
+type CardKind = 'image' | 'word';
+type GradeFilter = 'all' | number;
+type CategoryFilter = 'all' | string;
 type Feedback = 'correct' | 'wrong' | null;
+type Script = 'simplified' | 'traditional';
+type Pronunciation = 'mandarin' | 'cantonese';
 
-interface CardPair {
-  id: string;
-  char: string;
-  traditional: string;
-  pinyin: string;
-  emoji: string;
-  color: string;
+interface Card {
+  key: string;
+  pairId: string;
+  kind: CardKind;
+  pair: WordPair;
 }
 
-interface Round {
-  images: CardPair[];
-  chars: CardPair[];
-  correctId: string;
-}
-
-const GAME_SECONDS = 180;
-const RESOLVE_DELAY = 700;
-const AI_DELAY = 850;
-const AI_CORRECT_CHANCE = 0.35;
-
-const PAIRS: CardPair[] = [
-  { id: 'sun', char: '日', traditional: '日', pinyin: 'rì', emoji: '☀️', color: '#fff4d6' },
-  { id: 'moon', char: '月', traditional: '月', pinyin: 'yuè', emoji: '🌙', color: '#eef2ff' },
-  { id: 'mountain', char: '山', traditional: '山', pinyin: 'shān', emoji: '⛰️', color: '#e8f5e9' },
-  { id: 'water', char: '水', traditional: '水', pinyin: 'shuǐ', emoji: '💧', color: '#e3f2fd' },
-  { id: 'fire', char: '火', traditional: '火', pinyin: 'huǒ', emoji: '🔥', color: '#fff1e6' },
-  { id: 'tree', char: '木', traditional: '木', pinyin: 'mù', emoji: '🌳', color: '#e8f5e9' },
-  { id: 'person', char: '人', traditional: '人', pinyin: 'rén', emoji: '🧒', color: '#f3e5f5' },
-  { id: 'mouth', char: '口', traditional: '口', pinyin: 'kǒu', emoji: '👄', color: '#fce4ec' },
-  { id: 'hand', char: '手', traditional: '手', pinyin: 'shǒu', emoji: '✋', color: '#fff8e1' },
-  { id: 'heart', char: '心', traditional: '心', pinyin: 'xīn', emoji: '❤️', color: '#ffebee' },
-];
+const PALETTE = ['#fff4d6', '#eef2ff', '#e8f5e9', '#e3f2fd', '#fff1e6', '#f3e5f5', '#fce4ec', '#fff8e1'];
 
 function shuffle<T>(items: readonly T[]): T[] {
   const next = [...items];
@@ -47,32 +28,71 @@ function shuffle<T>(items: readonly T[]): T[] {
   return next;
 }
 
-function createRound(): Round {
-  const pool = shuffle(PAIRS);
-  const correct = pool[0];
-  const imageDecoys = pool.slice(1, 5);
-  const charDecoys = pool.slice(5, 9);
-
-  return {
-    images: shuffle([correct, ...imageDecoys]),
-    chars: shuffle([correct, ...charDecoys]),
-    correctId: correct.id,
-  };
+function matchesFilter(pair: WordPair, grade: GradeFilter, category: CategoryFilter): boolean {
+  const gradeOk = grade === 'all' || pair.grade === grade;
+  const categoryOk = category === 'all' || pair.category === category;
+  return gradeOk && categoryOk;
 }
 
-function pictureSrc(pair: CardPair): string {
+function pickWords(grade: GradeFilter, category: CategoryFilter): WordPair[] {
+  return shuffle(WORD_PAIRS.filter((pair) => matchesFilter(pair, grade, category))).slice(0, 10);
+}
+
+function createDeck(pairs: WordPair[]): Card[] {
+  const cards: Card[] = [];
+  for (const pair of pairs) {
+    cards.push({ key: `${pair.id}-image`, pairId: pair.id, kind: 'image', pair });
+    cards.push({ key: `${pair.id}-word`, pairId: pair.id, kind: 'word', pair });
+  }
+  return shuffle(cards);
+}
+
+function colorFor(word: string): string {
+  let hash = 0;
+  for (const char of word) hash += char.charCodeAt(0);
+  return PALETTE[hash % PALETTE.length];
+}
+
+function pictureSrc(pair: WordPair): string {
+  const emoji = PICTURE_EMOJI[pair.word] ?? pair.emoji;
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">' +
-    `<rect width="200" height="200" rx="36" fill="${pair.color}"/>` +
+    `<rect width="200" height="200" rx="36" fill="${colorFor(pair.word)}"/>` +
     '<text x="100" y="128" font-size="104" text-anchor="middle" ' +
     'font-family="Segoe UI Emoji,Apple Color Emoji,Noto Color Emoji,sans-serif">' +
-    `${pair.emoji}</text></svg>`;
+    `${emoji}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 function formatTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function defaultScript(locale: string): Script {
+  return locale === 'zh-TW' ? 'traditional' : 'simplified';
+}
+
+function defaultPronunciation(locale: string): Pronunciation {
+  return locale === 'zh-TW' ? 'cantonese' : 'mandarin';
+}
+
+function speakWord(word: string, pronunciation: Pronunciation): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const lang = pronunciation === 'cantonese' ? 'zh-HK' : 'zh-CN';
+  const utterance = new SpeechSynthesisUtterance(word);
+  utterance.lang = lang;
+  utterance.rate = 0.9;
+
+  const voices = window.speechSynthesis.getVoices();
+  const voice =
+    voices.find((item) => item.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()) ??
+    voices.find((item) => item.lang.toLowerCase() === 'zh-hant-hk') ??
+    voices.find((item) => item.lang.toLowerCase().startsWith('zh'));
+  if (voice) utterance.voice = voice;
+
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
 }
 
 const screenStyle: CSSProperties = {
@@ -85,27 +105,48 @@ const screenStyle: CSSProperties = {
 const panelStyle: CSSProperties = {
   maxWidth: 900,
   margin: '0 auto',
-  background: 'rgba(255,255,255,.88)',
+  background: 'rgba(255,255,255,.9)',
   borderRadius: 24,
   padding: 24,
   boxShadow: '0 12px 32px rgba(37,99,235,.12)',
 };
 
-const actionButtonStyle = (primary: boolean): CSSProperties => ({
-  padding: '12px 22px',
+const primaryButtonStyle: CSSProperties = {
+  padding: '12px 26px',
   borderRadius: 999,
-  border: primary ? 'none' : '2px solid #bfdbfe',
-  background: primary ? '#2563eb' : '#fff',
-  color: primary ? '#fff' : '#1d4ed8',
+  border: 'none',
+  background: '#2563eb',
+  color: '#fff',
   fontSize: 16,
   fontWeight: 700,
   cursor: 'pointer',
+};
+
+const secondaryButtonStyle: CSSProperties = {
+  padding: '12px 26px',
+  borderRadius: 999,
+  border: '2px solid #bfdbfe',
+  background: '#fff',
+  color: '#1d4ed8',
+  fontSize: 16,
+  fontWeight: 700,
+  cursor: 'pointer',
+};
+
+const chipStyle = (active: boolean): CSSProperties => ({
+  padding: '6px 14px',
+  borderRadius: 999,
+  border: active ? '2px solid #2563eb' : '1px solid #d9d9d9',
+  background: active ? '#e6f4ff' : '#fff',
+  color: active ? '#1d4ed8' : '#555',
+  fontSize: 13,
+  cursor: 'pointer',
 });
 
-const cardBaseStyle: CSSProperties = {
+const cardStyle: CSSProperties = {
   width: '100%',
   aspectRatio: '1 / 1',
-  borderRadius: 20,
+  borderRadius: 18,
   border: '3px solid #fff',
   background: '#fff',
   boxShadow: '0 6px 16px rgba(15,23,42,.10)',
@@ -118,199 +159,211 @@ const cardBaseStyle: CSSProperties = {
 };
 
 export function MatchingCardsGame({ t, locale }: { t: Translate; locale: string }) {
-  const [mode, setMode] = useState<Mode>('ai');
-  const [started, setStarted] = useState(false);
+  const [grade, setGrade] = useState<GradeFilter>('all');
+  const [category, setCategory] = useState<CategoryFilter>('all');
+  const [script, setScript] = useState<Script>(() => defaultScript(locale));
+  const [pronunciation, setPronunciation] = useState<Pronunciation>(() =>
+    defaultPronunciation(locale),
+  );
+  const [cards, setCards] = useState<Card[]>(() => createDeck(pickWords('all', 'all')));
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [matched, setMatched] = useState(0);
+  const [totalPairs, setTotalPairs] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
   const [running, setRunning] = useState(false);
-  const [remaining, setRemaining] = useState(GAME_SECONDS);
-  const [round, setRound] = useState<Round>(() => createRound());
-  const [selectedChar, setSelectedChar] = useState<string | null>(null);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [turn, setTurn] = useState<Player>('A');
-  const [scores, setScores] = useState<Record<Player, number>>({ A: 0, B: 0 });
+  const [finished, setFinished] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const startedAtRef = useRef(0);
 
-  const resolvingRef = useRef(false);
-  const resolveTimerRef = useRef<number | null>(null);
-  const runningRef = useRef(running);
-
-  useEffect(() => {
-    runningRef.current = running;
-  }, [running]);
-
-  const clearResolveTimer = useCallback(() => {
-    if (resolveTimerRef.current !== null) {
-      window.clearTimeout(resolveTimerRef.current);
-      resolveTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearResolveTimer(), [clearResolveTimer]);
+  const availableCount = WORD_PAIRS.filter((pair) => matchesFilter(pair, grade, category)).length;
 
   useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => {
-      setRemaining((value) => Math.max(0, value - 1));
-    }, 1000);
+      setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
+    }, 250);
     return () => window.clearInterval(timer);
   }, [running]);
 
-  useEffect(() => {
-    if (started && remaining === 0) setRunning(false);
-  }, [remaining, started]);
+  const startGame = useCallback(() => {
+    const pairs = pickWords(grade, category);
+    if (pairs.length === 0) return;
+    startedAtRef.current = Date.now();
+    setTotalPairs(pairs.length);
+    setCards(createDeck(pairs));
+    setSelectedKey(null);
+    setMatched(0);
+    setElapsed(0);
+    setFeedback(null);
+    setFinished(false);
+    setRunning(true);
+  }, [category, grade]);
 
-  const finished = started && remaining === 0;
+  const backToFilters = useCallback(() => {
+    setRunning(false);
+    setFinished(false);
+  }, []);
 
-  const resolve = useCallback(
-    (charId: string, imageId: string) => {
-      if (resolvingRef.current || !runningRef.current) return;
-      resolvingRef.current = true;
-
-      const correct = charId === imageId;
-      if (correct) {
-        setScores((previous) => ({ ...previous, [turn]: previous[turn] + 2 }));
-      } else {
-        setTurn((previous) => (previous === 'A' ? 'B' : 'A'));
+  const selectCard = useCallback(
+    (card: Card) => {
+      if (!running) return;
+      speakWord(
+        script === 'traditional' ? card.pair.traditional : card.pair.word,
+        pronunciation,
+      );
+      if (selectedKey === card.key) {
+        setSelectedKey(null);
+        return;
       }
-      setFeedback(correct ? 'correct' : 'wrong');
-
-      clearResolveTimer();
-      resolveTimerRef.current = window.setTimeout(() => {
-        resolveTimerRef.current = null;
-        resolvingRef.current = false;
-        if (!runningRef.current) return;
-        setRound(createRound());
-        setSelectedChar(null);
-        setSelectedImage(null);
+      if (!selectedKey) {
+        setSelectedKey(card.key);
         setFeedback(null);
-      }, RESOLVE_DELAY);
-    },
-    [clearResolveTimer, turn],
-  );
-
-  const selectChar = useCallback(
-    (id: string) => {
-      if (!runningRef.current || resolvingRef.current) return;
-      if (selectedChar === id) {
-        setSelectedChar(null);
         return;
       }
-      setSelectedChar(id);
-      if (selectedImage) resolve(id, selectedImage);
-    },
-    [resolve, selectedChar, selectedImage],
-  );
 
-  const selectImage = useCallback(
-    (id: string) => {
-      if (!runningRef.current || resolvingRef.current) return;
-      if (selectedImage === id) {
-        setSelectedImage(null);
+      const first = cards.find((item) => item.key === selectedKey);
+      if (!first) {
+        setSelectedKey(card.key);
         return;
       }
-      setSelectedImage(id);
-      if (selectedChar) resolve(selectedChar, id);
-    },
-    [resolve, selectedChar, selectedImage],
-  );
+      if (first.kind === card.kind) {
+        setSelectedKey(card.key);
+        setFeedback(null);
+        return;
+      }
 
-  const startGame = useCallback(
-    (nextMode: Mode) => {
-      clearResolveTimer();
-      resolvingRef.current = false;
-      setMode(nextMode);
-      setStarted(true);
-      setRunning(true);
-      setRemaining(GAME_SECONDS);
-      setScores({ A: 0, B: 0 });
-      setTurn('A');
-      setRound(createRound());
-      setSelectedChar(null);
-      setSelectedImage(null);
-      setFeedback(null);
-    },
-    [clearResolveTimer],
-  );
+      if (first.pairId === card.pairId) {
+        const remaining = cards.filter((item) => item.key !== first.key && item.key !== card.key);
+        setCards(remaining);
+        setMatched((previous) => previous + 1);
+        setSelectedKey(null);
+        setFeedback('correct');
 
-  useEffect(() => {
-    if (!started || !running || mode !== 'ai' || turn !== 'B' || resolvingRef.current) return;
-
-    const timer = window.setTimeout(() => {
-      const correctId = round.correctId;
-      const chooseCorrect = Math.random() < AI_CORRECT_CHANCE;
-      let charId: string;
-      let imageId: string;
-
-      if (chooseCorrect) {
-        charId = correctId;
-        imageId = correctId;
+        if (remaining.length === 0) {
+          setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
+          setRunning(false);
+          setFinished(true);
+        }
       } else {
-        const wrongChars = round.chars.filter((card) => card.id !== correctId);
-        const wrongImages = round.images.filter((card) => card.id !== correctId);
-        charId = wrongChars[Math.floor(Math.random() * wrongChars.length)].id;
-        imageId = wrongImages[Math.floor(Math.random() * wrongImages.length)].id;
+        setSelectedKey(null);
+        setFeedback('wrong');
       }
+    },
+    [cards, pronunciation, running, script, selectedKey],
+  );
 
-      setSelectedChar(charId);
-      setSelectedImage(imageId);
-      resolve(charId, imageId);
-    }, AI_DELAY);
-
-    return () => window.clearTimeout(timer);
-  }, [mode, resolve, round, running, started, turn]);
-
-  const playerBLabel = mode === 'ai' ? t('chinese.cards.ai', 'AI') : t('chinese.cards.playerB', '玩家 B');
-  const turnLabel =
-    turn === 'A'
-      ? t('chinese.cards.turnA', '玩家 A 的回合')
-      : mode === 'ai'
-        ? t('chinese.cards.aiTurn', 'AI 的回合')
-        : t('chinese.cards.turnB', '玩家 B 的回合');
-
-  const cardStyle = (id: string, isImage: boolean): CSSProperties => {
-    const selected = selectedChar === id || selectedImage === id;
-    const correct = feedback === 'correct' && selected;
-    const wrong = feedback === 'wrong' && selected;
-    const borderColor = correct ? '#52c41a' : wrong ? '#ff4d4f' : '#1677ff';
+  const cardStyleFor = (card: Card): CSSProperties => {
+    const selected = selectedKey === card.key;
     return {
-      ...cardBaseStyle,
-      padding: isImage ? 0 : 12,
-      border: selected ? `4px solid ${borderColor}` : '3px solid #fff',
+      ...cardStyle,
+      padding: card.kind === 'image' ? 0 : 8,
+      border: selected ? '4px solid #1677ff' : '3px solid #fff',
       transform: selected ? 'scale(1.05)' : undefined,
-      boxShadow: selected ? '0 10px 24px rgba(37,99,235,.25)' : cardBaseStyle.boxShadow,
+      boxShadow: selected ? '0 10px 24px rgba(37,99,235,.25)' : cardStyle.boxShadow,
     };
   };
 
-  const resultText = (() => {
-    if (scores.A === scores.B) return t('chinese.cards.tie', '平局！');
-    if (scores.A > scores.B) {
-      return mode === 'ai'
-        ? t('chinese.cards.youWin', '你赢了！')
-        : `A ${t('chinese.cards.wins', '获胜！')}`;
-    }
-    return mode === 'ai'
-      ? t('chinese.cards.aiWin', 'AI 赢了！')
-      : `B ${t('chinese.cards.wins', '获胜！')}`;
-  })();
+  const gradeLabel =
+    grade === 'all'
+      ? t('chinese.cards.allGrades', '全部年级')
+      : t(`chinese.cards.grade${grade}`, `${grade}年级`);
+  const categoryLabel =
+    category === 'all'
+      ? t('chinese.cards.allCategories', '全部')
+      : t(`chinese.cards.cat.${category}`, category);
 
-  if (!started) {
+  if (!running && !finished) {
     return (
       <div style={screenStyle}>
         <div style={panelStyle}>
           <div style={{ textAlign: 'center', fontSize: 22, fontWeight: 700, color: '#1f2937' }}>
-            {t('chinese.cards.instruction', '点一个中文字，再点对应的图片')}
+            {t('chinese.cards.instruction', '点一张图片和一个词语，把它们配成一对')}
           </div>
           <div style={{ textAlign: 'center', marginTop: 12, color: '#6b7280', fontSize: 14 }}>
             {t(
               'chinese.cards.ruleHint',
-              '每轮 5 张图片和 5 个中文字，只有 1 对正确；答对拿走 2 张卡并继续，答错换对手。',
+              '图片和词卡按当前筛选全部混在一起，每张图片卡都有对应图案与词语。点卡片会读出词语，全部配对完成就停止计时。',
             )}
           </div>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 28 }}>
-            <button type="button" style={actionButtonStyle(true)} onClick={() => startGame('ai')}>
-              {t('chinese.cards.vsAI', '对战 AI')}
-            </button>
-            <button type="button" style={actionButtonStyle(false)} onClick={() => startGame('local')}>
-              {t('chinese.cards.local', '双人对战')}
+
+          <div style={{ marginTop: 24 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: '#374151', marginBottom: 8 }}>
+              {t('chinese.cards.grade', '年级')}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                style={chipStyle(grade === 'all')}
+                onClick={() => setGrade('all')}
+              >
+                {t('chinese.cards.allGrades', '全部年级')}
+              </button>
+              {GRADE_OPTIONS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  style={chipStyle(grade === value)}
+                  onClick={() => setGrade(value)}
+                >
+                  {t(`chinese.cards.grade${value}`, `${value}年级`)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: '#374151', marginBottom: 8 }}>
+              {t('chinese.cards.category', '分类')}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                style={chipStyle(category === 'all')}
+                onClick={() => setCategory('all')}
+              >
+                {t('chinese.cards.allCategories', '全部')}
+              </button>
+              {CATEGORY_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  style={chipStyle(category === option.id)}
+                  onClick={() => setCategory(option.id)}
+                >
+                  {option.icon} {t(`chinese.cards.cat.${option.id}`, option.id)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ textAlign: 'center', marginTop: 18, color: '#6b7280', fontSize: 13 }}>
+            {t('chinese.cards.availableWords', '当前筛选')}：{gradeLabel} · {categoryLabel} ·{' '}
+            {availableCount} {t('chinese.cards.wordsUnit', '词')}
+          </div>
+          {availableCount === 0 ? (
+            <div style={{ textAlign: 'center', marginTop: 6, color: '#cf1322', fontSize: 12 }}>
+              {t(
+                'chinese.cards.noWordsHint',
+                '这个筛选没有词，请换一个年级或分类。',
+              )}
+            </div>
+          ) : availableCount < 10 ? (
+            <div style={{ textAlign: 'center', marginTop: 6, color: '#d46b08', fontSize: 12 }}>
+              {t(
+                'chinese.cards.fewWordsHint',
+                '不足 10 词也没关系，游戏会按实际词数进行。',
+              )}
+            </div>
+          ) : null}
+
+          <div style={{ textAlign: 'center', marginTop: 24 }}>
+            <button
+              type="button"
+              style={availableCount === 0 ? { ...primaryButtonStyle, opacity: 0.5, cursor: 'not-allowed' } : primaryButtonStyle}
+              disabled={availableCount === 0}
+              onClick={startGame}
+            >
+              {t('chinese.cards.start', '开始游戏')}
             </button>
           </div>
         </div>
@@ -322,22 +375,18 @@ export function MatchingCardsGame({ t, locale }: { t: Translate; locale: string 
     return (
       <div style={screenStyle}>
         <div style={panelStyle}>
-          <div style={{ textAlign: 'center', fontSize: 20, color: '#6b7280' }}>
-            {t('chinese.cards.timeUp', '时间到')}
+          <div style={{ textAlign: 'center', fontSize: 22, color: '#389e0d', fontWeight: 700 }}>
+            {t('chinese.cards.done', '全部配对完成！')}
           </div>
-          <div style={{ textAlign: 'center', fontSize: 34, fontWeight: 800, color: '#2563eb', marginTop: 8 }}>
-            {t('chinese.cards.winner', '赢家')}：{resultText}
+          <div style={{ textAlign: 'center', fontSize: 42, fontWeight: 800, color: '#2563eb', marginTop: 8 }}>
+            {formatTime(elapsed)}
           </div>
-          <div style={{ textAlign: 'center', marginTop: 12, fontSize: 18 }}>
-            {t('chinese.cards.playerA', '玩家 A')} {scores.A} {t('chinese.cards.cards', '张卡')} ·{' '}
-            {playerBLabel} {scores.B} {t('chinese.cards.cards', '张卡')}
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 28 }}>
-            <button type="button" style={actionButtonStyle(true)} onClick={() => startGame(mode)}>
-              {t('chinese.cards.playAgain', '再来一局')}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 24 }}>
+            <button type="button" style={primaryButtonStyle} onClick={startGame}>
+              {t('chinese.cards.playAgain', '再玩一次')}
             </button>
-            <button type="button" style={actionButtonStyle(false)} onClick={() => setStarted(false)}>
-              {t('chinese.cards.changeMode', '更换模式')}
+            <button type="button" style={secondaryButtonStyle} onClick={backToFilters}>
+              {t('chinese.cards.changeFilter', '更换筛选')}
             </button>
           </div>
         </div>
@@ -351,85 +400,124 @@ export function MatchingCardsGame({ t, locale }: { t: Translate; locale: string 
         <div
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
             gap: 12,
-            marginBottom: 16,
+            marginBottom: 8,
+            fontSize: 17,
+            fontWeight: 700,
+            color: '#1d4ed8',
           }}
         >
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#1d4ed8' }}>
-            ⏱ {t('chinese.cards.timeLeft', '剩余时间')} {formatTime(remaining)}
-          </div>
-          <div style={{ fontSize: 16 }}>
-            {t('chinese.cards.playerA', '玩家 A')} {scores.A} · {playerBLabel} {scores.B}{' '}
-            {t('chinese.cards.cards', '张卡')}
-          </div>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>{turnLabel}</div>
+          <span>
+            {t('chinese.cards.matched', '已配对')} {matched}/{totalPairs}
+          </span>
+          <button
+            type="button"
+            style={chipStyle(true)}
+            onClick={() =>
+              setScript((current) =>
+                current === 'simplified' ? 'traditional' : 'simplified',
+              )
+            }
+          >
+            🔤{' '}
+            {script === 'simplified'
+              ? t('chinese.cards.simplified', '简体')
+              : t('chinese.cards.traditional', '繁體')}
+          </button>
+          <button
+            type="button"
+            style={chipStyle(true)}
+            onClick={() =>
+              setPronunciation((current) =>
+                current === 'mandarin' ? 'cantonese' : 'mandarin',
+              )
+            }
+          >
+            🔊{' '}
+            {pronunciation === 'mandarin'
+              ? t('chinese.cards.mandarin', '普通话')
+              : t('chinese.cards.cantonese', '粤语')}
+          </button>
+          <span>
+            {t('chinese.cards.timeUsed', '用时')} {formatTime(elapsed)}
+          </span>
+        </div>
+        <div style={{ fontSize: 12, color: '#8c8c8c', marginBottom: 8 }}>
+          {gradeLabel} · {categoryLabel}
         </div>
 
         <div
           style={{
-            minHeight: 28,
+            minHeight: 26,
             textAlign: 'center',
             marginBottom: 14,
-            fontSize: 17,
+            fontSize: 16,
             fontWeight: 700,
             color: feedback === 'correct' ? '#389e0d' : feedback === 'wrong' ? '#cf1322' : '#8c8c8c',
           }}
         >
           {feedback === 'correct'
-            ? t('chinese.cards.correct', '对了！拿走 2 张卡')
+            ? t('chinese.cards.correct', '对了！')
             : feedback === 'wrong'
-              ? t('chinese.cards.wrong', '不对，换对手')
-              : t('chinese.cards.instruction', '点一个中文字，再点对应的图片')}
+              ? t('chinese.cards.wrong', '不对，再试试')
+              : t('chinese.cards.instruction', '点一张图片和一个词语，把它们配成一对')}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          <div>
-            <div style={{ textAlign: 'center', fontWeight: 700, color: '#374151', marginBottom: 10 }}>
-              {t('chinese.cards.images', '图片')}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-              {round.images.map((pair) => (
-                <button
-                  key={pair.id}
-                  data-pair-id={pair.id}
-                  type="button"
-                  onClick={() => selectImage(pair.id)}
-                  style={cardStyle(pair.id, true)}
-                >
-                  <img
-                    src={pictureSrc(pair)}
-                    alt={t('chinese.cards.pictureAlt', '图片')}
-                    draggable={false}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 18 }}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div style={{ textAlign: 'center', fontWeight: 700, color: '#374151', marginBottom: 10 }}>
-              {t('chinese.cards.words', '中文字')}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-              {round.chars.map((pair) => (
-                <button
-                  key={pair.id}
-                  data-pair-id={pair.id}
-                  type="button"
-                  onClick={() => selectChar(pair.id)}
-                  style={cardStyle(pair.id, false)}
-                >
-                  <div style={{ fontSize: 42, fontWeight: 800, color: '#111827', lineHeight: 1.1 }}>
-                    {locale === 'zh-TW' ? pair.traditional : pair.char}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))',
+            gap: 12,
+          }}
+        >
+          {cards.map((card) => (
+            <button
+              key={card.key}
+              type="button"
+              data-card-key={card.key}
+              data-pair-id={card.pairId}
+              data-kind={card.kind}
+              onClick={() => selectCard(card)}
+              style={cardStyleFor(card)}
+            >
+              {card.kind === 'image' ? (
+                <img
+                  src={pictureSrc(card.pair)}
+                  alt={t('chinese.cards.pictureAlt', '图片')}
+                  draggable={false}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 16 }}
+                />
+              ) : (
+                <>
+                  <div
+                    style={{
+                      fontSize: [...card.pair.word].length >= 3 ? 22 : [...card.pair.word].length === 2 ? 28 : 36,
+                      fontWeight: 800,
+                      color: '#111827',
+                      lineHeight: 1.15,
+                    }}
+                  >
+                    {script === 'traditional' ? card.pair.traditional : card.pair.word}
                   </div>
-                  <div style={{ fontSize: 13, color: '#6b7280', marginTop: 4 }}>{pair.pinyin}</div>
-                </button>
-              ))}
-            </div>
-          </div>
+                  <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>{card.pair.pinyin}</div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: '#2563eb',
+                      marginTop: 4,
+                      lineHeight: 1.2,
+                      textAlign: 'center',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {card.pair.en}
+                  </div>
+                </>
+              )}
+            </button>
+          ))}
         </div>
       </div>
     </div>

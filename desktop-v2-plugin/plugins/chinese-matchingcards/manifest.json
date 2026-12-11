@@ -10,11 +10,11 @@
   "minAppVersion": "0.1.0",
   "entitlement": "chinese",
   "publisher": "OpenEDU Labs",
-  "description": "儿童认字卡配对游戏：每轮 5 张图片和 5 个中文字，找出唯一正确的一对；支持对战 AI 和双人本地对局。",
+  "description": "儿童认字卡配对游戏：按年级和分类挑选词语，每个词都有对应图案，图片卡与词卡混合配对并记录完成时间。",
   "descriptionI18n": {
-    "zh-CN": "儿童认字卡配对游戏：每轮 5 张图片和 5 个中文字，找出唯一正确的一对；支持对战 AI 和双人本地对局。",
-    "zh-TW": "兒童認字卡配對遊戲：每輪 5 張圖片和 5 個中文字，找出唯一正確的一對；支援對戰 AI 和雙人本機對局。",
-    "en": "A picture-and-character matching game for children: each round shows 5 pictures and 5 Chinese characters with exactly one correct pair. Play against AI or a local player."
+    "zh-CN": "儿童认字卡配对游戏：按年级和分类挑选词语，每个词都有对应图案，图片卡与词卡混合配对并记录完成时间。",
+    "zh-TW": "兒童認字卡配對遊戲：按年級和分類挑選詞語，每個詞都有對應圖案，圖片卡與詞卡混合配對並記錄完成時間。",
+    "en": "A children's word matching game: choose words by grade and category, every word has a picture, match picture cards with word cards, and record your time."
   },
   "icon": "🃏",
   "downloads": 0,

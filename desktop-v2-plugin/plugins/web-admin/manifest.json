@@ -6,8 +6,7 @@
     "zh-TW": "使用者管理",
     "en": "User Admin"
   },
-  "version": "0.1.1",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "web-admin",
   "publisher": "OpenEDU Labs",
   "description": "用户管理：查看系统用户，编辑角色与状态，支持启用、禁用与删除账户。",

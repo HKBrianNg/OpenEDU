@@ -6,8 +6,7 @@
     "zh-TW": "歌曲管理",
     "en": "Songs Admin"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "data-admin",
   "publisher": "OpenEDU Labs",
   "description": "歌曲管理：歌词、音频、搜索与线上导入。",

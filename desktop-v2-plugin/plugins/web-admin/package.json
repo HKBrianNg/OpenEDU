@@ -1,6 +1,5 @@
 {
   "name": "@openedu/web-admin",
-  "version": "0.1.1",
   "description": "User admin plugin for OpenEDU Desktop V2",
   "private": true,
   "type": "module",

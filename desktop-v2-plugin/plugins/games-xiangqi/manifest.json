@@ -6,8 +6,7 @@
     "zh-TW": "中國象棋",
     "en": "Chinese Chess"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "games",
   "publisher": "OpenEDU Labs",
   "description": "中国象棋插件：经典棋类对战，支持人机模式和悔棋。",

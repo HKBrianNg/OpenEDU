@@ -1,6 +1,5 @@
 {
   "name": "@openedu/data-admin-phone",
-  "version": "0.1.0",
   "description": "Phone Files Admin plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

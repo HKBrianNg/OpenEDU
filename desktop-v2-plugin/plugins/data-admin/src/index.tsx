@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { ContentApi, DataAdminApi, PluginModule } from '../../../shared/pluginTypes';
 import { DataAdminPage } from './DataAdminPage';
 import { createT } from './i18n';
@@ -10,7 +11,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: PLUGIN_ID,
-  version: '0.1.2',
+  version: manifest.version,
   activate(ctx) {
     const dataApi = ctx.getApi<DataAdminApi>('data-admin-core');
     const contentApi = ctx.getApi<ContentApi>('content-core');

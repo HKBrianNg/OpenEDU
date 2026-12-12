@@ -1,6 +1,5 @@
 {
   "name": "@openedu/sports-wechat",
-  "version": "0.1.0",
   "description": "WeChat Channels sports video plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

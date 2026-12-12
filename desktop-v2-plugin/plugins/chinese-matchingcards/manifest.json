@@ -6,8 +6,7 @@
     "zh-TW": "認字卡配對",
     "en": "Chinese Matching Cards"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "chinese",
   "publisher": "OpenEDU Labs",
   "description": "儿童认字卡配对游戏：按年级和分类挑选词语，每个词都有对应图案，图片卡与词卡混合配对并记录完成时间。",

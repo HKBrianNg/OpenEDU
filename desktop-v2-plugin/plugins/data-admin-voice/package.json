@@ -1,6 +1,5 @@
 {
   "name": "@openedu/data-admin-voice",
-  "version": "0.1.0",
   "description": "Voice Admin plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

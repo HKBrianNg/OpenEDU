@@ -6,8 +6,7 @@
     "zh-TW": "體育短片 (WeChat)",
     "en": "Sports Shorts (WeChat)"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "sports",
   "publisher": "OpenEDU Labs",
   "description": "微信视频号体育短片：按项目浏览并打开原视频观看。",

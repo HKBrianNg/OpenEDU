@@ -6,8 +6,7 @@
     "zh-TW": "漢字書寫",
     "en": "Chinese Writing"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "chinese",
   "publisher": "OpenEDU Labs",
   "description": "汉字书写插件：1600 个小学常用字，支持笔顺演示、描红、默写、简繁切换与字帖打印。",

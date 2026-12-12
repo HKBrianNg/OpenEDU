@@ -1,6 +1,5 @@
 {
   "name": "@openedu/english-basic300",
-  "version": "0.1.0",
   "description": "300 basic English sentences plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

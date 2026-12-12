@@ -6,8 +6,7 @@
     "zh-TW": "資料庫測試",
     "en": "DB Connection Test"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "web-admin",
   "publisher": "OpenEDU Labs",
   "description": "数据库测试：一键自检数据库连接，查看状态、延迟与响应详情。",

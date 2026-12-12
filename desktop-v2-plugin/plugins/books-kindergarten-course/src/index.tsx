@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { BooksApi, ContentApi, PluginModule } from '../../../shared/pluginTypes';
 import { BooksPage } from './BooksPage';
 import { createT } from './i18n';
@@ -10,7 +11,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: BOOK_ID,
-  version: '0.1.0',
+  version: manifest.version,
   activate(ctx) {
     const booksApi = ctx.getApi<BooksApi>('books-core');
     const contentApi = ctx.getApi<ContentApi>('content-core');

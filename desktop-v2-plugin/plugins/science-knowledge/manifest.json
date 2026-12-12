@@ -6,8 +6,7 @@
     "zh-TW": "科學知識庫",
     "en": "Science Knowledge Base"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "science",
   "publisher": "OpenEDU Labs",
   "description": "科学知识库：按主题浏览图文知识，支持点读朗读与粤语切换。",

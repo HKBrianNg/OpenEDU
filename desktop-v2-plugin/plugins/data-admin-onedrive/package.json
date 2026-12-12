@@ -1,6 +1,5 @@
 {
   "name": "@openedu/data-admin-onedrive",
-  "version": "0.1.0",
   "description": "OneDrive Browser plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

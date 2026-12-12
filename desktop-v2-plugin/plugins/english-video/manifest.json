@@ -6,8 +6,7 @@
     "zh-TW": "看短片學英文",
     "en": "Learn via Videos"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "english",
   "publisher": "OpenEDU Labs",
   "description": "按年级挑选英文短片，边看边练。",

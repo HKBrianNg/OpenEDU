@@ -29,9 +29,9 @@ Production registries should serve prebuilt ESM bundles, for example:
     {
       "id": "games-tictactoe",
       "name": "TicTacToe",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "entitlement": "games",
-      "bundle": "https://cdn.example.com/plugins/games-tictactoe/0.1.0/index.js"
+      "bundle": "https://cdn.example.com/plugins/games-tictactoe/1.0.0/index.js"
     }
   ]
 }

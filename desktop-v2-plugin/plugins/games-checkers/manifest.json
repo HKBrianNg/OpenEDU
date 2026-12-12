@@ -6,8 +6,7 @@
     "zh-TW": "波子棋",
     "en": "Chinese Checkers"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "games",
   "publisher": "OpenEDU Labs",
   "description": "波子棋插件：与本地 AI 对弈的跳棋游戏。",

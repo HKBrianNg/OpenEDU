@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { DataAdminApi, PluginModule } from '../../../shared/pluginTypes';
 import { createT } from '../../../shared/dataAdmin/i18n';
 import { VoicePage } from '../../../shared/dataAdmin/VoicePage';
@@ -13,7 +14,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: PLUGIN_ID,
-  version: '0.1.0',
+  version: manifest.version,
   activate(ctx) {
     const dataApi = ctx.getApi<DataAdminApi>('data-admin-core');
     if (!dataApi) throw new Error(`${PLUGIN_ID} requires the platform data admin API`);

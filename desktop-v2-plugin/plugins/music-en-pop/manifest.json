@@ -6,8 +6,7 @@
     "zh-TW": "英文流行歌",
     "en": "English Pop Songs"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "music",
   "publisher": "OpenEDU Labs",
   "description": "英文流行歌：经典英文流行金曲，支持歌词同步与音量控制。",

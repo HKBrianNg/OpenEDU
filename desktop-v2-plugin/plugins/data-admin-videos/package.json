@@ -1,6 +1,5 @@
 {
   "name": "@openedu/data-admin-videos",
-  "version": "0.1.0",
   "description": "Videos Admin plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

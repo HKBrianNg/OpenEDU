@@ -6,8 +6,7 @@
     "zh-TW": "中文兒歌",
     "en": "Chinese Nursery Rhymes"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "music",
   "publisher": "OpenEDU Labs",
   "description": "中文儿歌：经典儿歌，听歌学语言，支持歌词同步与音量控制。",

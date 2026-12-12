@@ -6,8 +6,7 @@
     "zh-TW": "英文兒歌",
     "en": "English Nursery Rhymes"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "music",
   "publisher": "OpenEDU Labs",
   "description": "英文儿歌：听歌学英语，支持歌词同步与音量控制。",

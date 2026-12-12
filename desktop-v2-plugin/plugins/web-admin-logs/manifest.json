@@ -6,8 +6,7 @@
     "zh-TW": "API 請求日誌",
     "en": "API Logs"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "web-admin",
   "publisher": "OpenEDU Labs",
   "description": "API 请求日志：按方法与状态码筛选，查看请求/响应详情。",

@@ -6,8 +6,7 @@
     "zh-TW": "資料管理",
     "en": "Data Admin"
   },
-  "version": "0.1.2",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "data-admin",
   "publisher": "OpenEDU Labs",
   "description": "資料管理：本地数据仓库与 CDN 镜像对照，支持目录浏览、CDN 探测、清缓存、预览和文本比对。",

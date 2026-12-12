@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { ContentApi, PluginModule, SportsApi } from '../../../shared/pluginTypes';
 import {
   DATA_YOUTUBE,
@@ -14,7 +15,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: PLUGIN_ID,
-  version: '0.1.1',
+  version: manifest.version,
   activate(ctx) {
     const sportsApi = ctx.getApi<SportsApi>('sports-core');
     const contentApi = ctx.getApi<ContentApi>('content-core');

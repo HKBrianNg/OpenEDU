@@ -1,6 +1,5 @@
 {
   "name": "@openedu/games-jungle",
-  "version": "0.1.0",
   "description": "Jungle game plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { ContentApi, MusicApi, PluginModule } from '../../../shared/pluginTypes';
 import { SONG_CATEGORY } from './categories';
 import { createT } from './i18n';
@@ -13,7 +14,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: ENTRY_ID,
-  version: '0.1.0',
+  version: manifest.version,
   activate(ctx) {
     const musicApi = ctx.getApi<MusicApi>('music-core');
     const contentApi = ctx.getApi<ContentApi>('content-core');

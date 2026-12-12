@@ -6,8 +6,7 @@
     "zh-TW": "英文字庫",
     "en": "Word Bank"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "english",
   "publisher": "OpenEDU Labs",
   "description": "分级单词，看图记词，单词拼写练习。",

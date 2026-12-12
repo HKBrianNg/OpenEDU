@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { GamesApi, PluginModule } from '../../../shared/pluginTypes';
 import { createT } from './i18n';
 import { TicTacToe } from './TicTacToe';
@@ -5,8 +6,8 @@ import { TicTacToe } from './TicTacToe';
 let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
-  id: 'games-tictactoe',
-  version: '0.1.0',
+  id: manifest.id,
+  version: manifest.version,
   activate(ctx) {
     const gamesApi = ctx.getApi<GamesApi>('games-core');
     if (!gamesApi) throw new Error('games-tictactoe requires the platform games API');

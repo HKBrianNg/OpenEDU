@@ -6,8 +6,7 @@
     "zh-TW": "英文短句",
     "en": "Short Phrases"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "english",
   "publisher": "OpenEDU Labs",
   "description": "native 脱口而出的两三词口语反应。",

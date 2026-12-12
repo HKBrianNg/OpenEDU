@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { ContentApi, PluginModule, ScienceApi } from '../../../shared/pluginTypes';
 import { createT } from './i18n';
 import { KnowledgeBase } from './KnowledgeBase';
@@ -6,7 +7,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: 'science-knowledge',
-  version: '0.1.0',
+  version: manifest.version,
   activate(ctx) {
     const scienceApi = ctx.getApi<ScienceApi>('science-core');
     const contentApi = ctx.getApi<ContentApi>('content-core');

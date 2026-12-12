@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { GamesApi, PluginModule } from '../../../shared/pluginTypes';
 import { createT } from './i18n';
 import { TileMatchingGame } from './TileMatchingGame';
@@ -5,8 +6,8 @@ import { TileMatchingGame } from './TileMatchingGame';
 let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
-  id: 'games-tilematching',
-  version: '0.1.0',
+  id: manifest.id,
+  version: manifest.version,
   activate(ctx) {
     const gamesApi = ctx.getApi<GamesApi>('games-core');
     if (!gamesApi) throw new Error('games-tilematching requires the platform games API');

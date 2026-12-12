@@ -6,8 +6,7 @@
     "zh-TW": "語音管理",
     "en": "Voice Admin"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "data-admin",
   "publisher": "OpenEDU Labs",
   "description": "语音管理：批量生成课程朗读音频并即时试听。",

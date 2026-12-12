@@ -6,8 +6,7 @@
     "zh-TW": "中文流行歌",
     "en": "Chinese Pop Songs"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "music",
   "publisher": "OpenEDU Labs",
   "description": "中文流行歌：好听的中文流行歌曲，支持歌词同步与音量控制。",

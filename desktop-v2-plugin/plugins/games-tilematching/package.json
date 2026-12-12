@@ -1,6 +1,5 @@
 {
   "name": "@openedu/games-tilematching",
-  "version": "0.1.0",
   "description": "Mahjong tile matching game plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { PluginModule, WebAdminApi } from '../../../shared/pluginTypes';
 import { createT } from '../../../shared/webAdmin/i18n';
 import { UsersPage } from '../../../shared/webAdmin/UsersPage';
@@ -13,7 +14,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: PLUGIN_ID,
-  version: '0.1.1',
+  version: manifest.version,
   activate(ctx) {
     const webApi = ctx.getApi<WebAdminApi>('web-admin-core');
     if (!webApi) throw new Error(`${PLUGIN_ID} requires the platform web admin API`);

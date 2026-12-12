@@ -1,6 +1,5 @@
 {
   "name": "@openedu/data-admin-images",
-  "version": "0.1.0",
   "description": "Word Images Admin plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

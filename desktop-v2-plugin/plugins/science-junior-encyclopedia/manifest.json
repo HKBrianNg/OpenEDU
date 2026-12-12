@@ -6,8 +6,7 @@
     "zh-TW": "少兒百科",
     "en": "Junior Encyclopedia"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "science",
   "publisher": "OpenEDU Labs",
   "description": "少儿百科：按分类探索世界，图文详情与浏览器朗读。",

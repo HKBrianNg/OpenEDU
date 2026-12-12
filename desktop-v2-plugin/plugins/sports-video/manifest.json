@@ -6,8 +6,7 @@
     "zh-TW": "體育短片 (YouTube)",
     "en": "Sports Shorts (YouTube)"
   },
-  "version": "0.1.1",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "sports",
   "publisher": "OpenEDU Labs",
   "description": "YouTube 体育短片：按高尔夫、篮球、足球、健身等项目浏览并站内播放。",

@@ -6,8 +6,7 @@
     "zh-TW": "手機檔案",
     "en": "Phone Files Admin"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "data-admin",
   "publisher": "OpenEDU Labs",
   "description": "手机文件：手机连接、档案传输、图片 OCR 与课程库编辑。",

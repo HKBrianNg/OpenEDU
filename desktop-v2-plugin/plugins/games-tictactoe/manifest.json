@@ -6,8 +6,7 @@
     "zh-TW": "井字棋",
     "en": "Tic Tac Toe"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "games",
   "publisher": "OpenEDU Labs",
   "description": "井字棋插件：支持对战 AI 和双人本地对局。",

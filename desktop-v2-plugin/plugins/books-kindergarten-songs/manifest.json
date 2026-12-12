@@ -6,8 +6,7 @@
     "zh-TW": "幼稚園歌曲",
     "en": "Kindergarten Songs"
   },
-  "version": "0.1.0",
-  "minAppVersion": "0.1.0",
+  "version": "1.0.0",
   "entitlement": "books",
   "publisher": "OpenEDU Labs",
   "description": "幼稚园歌曲：按章节浏览歌曲，支持点读朗读与单文件 HTML 导出。",

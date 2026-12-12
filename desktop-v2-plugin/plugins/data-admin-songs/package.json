@@ -1,6 +1,5 @@
 {
   "name": "@openedu/data-admin-songs",
-  "version": "0.1.0",
   "description": "Songs Admin plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

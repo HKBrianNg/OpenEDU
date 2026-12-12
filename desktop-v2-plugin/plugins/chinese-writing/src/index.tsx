@@ -1,3 +1,4 @@
+import manifest from '../manifest.json';
 import type { ChineseApi, PluginModule } from '../../../shared/pluginTypes';
 import { HanziWriting } from './HanziWriting';
 import { createT } from './i18n';
@@ -9,7 +10,7 @@ let cleanup: (() => void) | undefined;
 
 const plugin: PluginModule = {
   id: PLUGIN_ID,
-  version: '0.1.0',
+  version: manifest.version,
   activate(ctx) {
     const chineseApi = ctx.getApi<ChineseApi>('chinese-core');
     if (!chineseApi) throw new Error('chinese-writing requires the platform Chinese API');

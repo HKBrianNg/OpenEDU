@@ -1,6 +1,5 @@
 {
   "name": "@openedu/music-cn-nursery",
-  "version": "0.1.0",
   "description": "Chinese nursery rhymes plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {

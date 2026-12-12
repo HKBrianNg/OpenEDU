@@ -5,7 +5,8 @@
 
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -47,7 +48,30 @@ const reactShim = {
   },
 };
 
+const inlineCss = {
+  name: 'openedu-inline-css',
+  setup(b) {
+    // 平台只下载 bundle 指向的 index.js，不会加载 esbuild 另出的 index.css。
+    // 把 CSS 变成 JS 模块，运行时注入 <style>，样式才能跟着单个 bundle 生效。
+    b.onLoad({ filter: /\.css$/ }, async (args) => {
+      const css = await readFile(args.path, 'utf8');
+      return {
+        contents: [
+          'const style = document.createElement("style");',
+          `style.textContent = ${JSON.stringify(css)};`,
+          `style.dataset.openeduPlugin = ${JSON.stringify(id)};`,
+          'document.head.appendChild(style);',
+          'export default {};',
+        ].join('\n'),
+        loader: 'js',
+      };
+    });
+  },
+};
+
 await mkdir(outDir, { recursive: true });
+const sideCss = outfile.replace(/\.js$/, '.css');
+await rm(sideCss, { force: true });
 await build({
   entryPoints: [entry],
   outfile,
@@ -66,7 +90,7 @@ await build({
       jsxFragmentFactory: '__OPENEDU_REACT__.Fragment',
     },
   },
-  plugins: [reactShim],
+  plugins: [reactShim, inlineCss],
   logLevel: 'info',
 });
 
@@ -74,6 +98,9 @@ const text = await readFile(outfile, 'utf8');
 const leftoverImports = text.match(/^\s*import\s+[^;]*?\s+from\s+["'][^./][^"']*["']/gm);
 if (leftoverImports) {
   throw new Error(`产物仍含裸模块依赖，平台 Blob URL 无法解析：\n${leftoverImports.join('\n')}`);
+}
+if (existsSync(sideCss)) {
+  throw new Error(`CSS 被单独输出到 ${sideCss}，平台不会加载；请检查 inlineCss 插件`);
 }
 
 const { size } = await stat(outfile);

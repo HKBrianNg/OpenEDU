@@ -5,29 +5,41 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Collapse, Space, Spin, Tabs, Tag, Typography } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { MarketplacePage } from './MarketplacePage';
 import type { Locale } from '../i18n';
 import type { LoadedPlugins } from '../pluginLoader';
-import { contentApi } from '../platformApis';
 import { useLocale } from '../store/appContext';
+import packageJson from '../../package.json';
 
 const { Paragraph, Text } = Typography;
-const APP_VERSION = '0.1.0';
+const APP_VERSION = packageJson.version;
+/** 发布清单不走 jsDelivr：@main 分支有 12 小时缓存且 purge 对分支无效。 */
+const RELEASE_URL = import.meta.env.DEV
+  ? '/data/Release/release.json'
+  : 'https://raw.githubusercontent.com/HKBrianNg/img-library/main/openEDU/Release/release.json';
 
 export type PluginAction = 'install' | 'uninstall' | 'enable' | 'disable';
 
 type LocalizedText = { zh?: string; zhTW?: string; en?: string };
+
+/** 每个 release 都自带安装包，不存在顶层共用 downloads。 */
+type SetupEntry = {
+  platform?: string;
+  label?: LocalizedText;
+  url?: string;
+  size?: number;
+};
 
 type ReleaseEntry = {
   version?: string;
   date?: string;
   title?: LocalizedText;
   description?: LocalizedText;
+  setup?: SetupEntry;
 };
 
 type ReleaseFile = {
-  version?: string;
   releases?: ReleaseEntry[];
 };
 
@@ -36,6 +48,14 @@ interface HomeInfoPageProps {
   connecting: boolean;
   onConnect: () => void;
   onPluginAction: (id: string, action: PluginAction) => void;
+}
+
+/** setup.size 是 byte 为单位的 number；安装包尚未产出时可不填。 */
+function formatSize(bytes?: number): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function pickText(value: LocalizedText | undefined, locale: Locale): string {
@@ -69,7 +89,7 @@ function HistoryTab() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(contentApi.assetUrl('Release', 'release.json'), {
+    fetch(RELEASE_URL, {
       headers: { Accept: 'application/json' },
     })
       .then((response) => {
@@ -104,7 +124,23 @@ function HistoryTab() {
         {release.date && <Text type="secondary">{release.date}</Text>}
       </Space>
     ),
-    children: <Text>{pickText(release.description, locale)}</Text>,
+    children: (
+      <Space orientation="vertical" size={8}>
+        <Text>{pickText(release.description, locale)}</Text>
+        {release.setup?.url?.trim() &&
+          (!release.setup.platform || release.setup.platform === 'windows') && (
+            <Button
+              icon={<DownloadOutlined />}
+              href={release.setup.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {pickText(release.setup.label, locale) || `v${release.version ?? ''}`}
+              {formatSize(release.setup.size) && ` (${formatSize(release.setup.size)})`}
+            </Button>
+          )}
+      </Space>
+    ),
   }));
 
   return (

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Collapse, Input, Pagination, Select, Space, Spin, Tabs, Tag, Typography } from 'antd';
 import { DownloadOutlined, SearchOutlined, StarFilled } from '@ant-design/icons';
 import { SYSTEM_INFO_ROUTE } from '../../layouts/primaryMenu';
-import { getCourseAssetUrl } from '../../utils/coursePath';
+import { getCourseAssetUrl, getReleaseUrl } from '../../utils/coursePath';
 import { safeJsonFetch } from '../../utils/safeFetch';
 import { useLocale } from '../../store/LocaleContext';
 import { useTabs } from '../../store/TabContext';
@@ -23,22 +23,23 @@ type LocalizedText = { zh?: string; zhTW?: string; en?: string };
 /** 插件 manifest 用的多语文案。 */
 type PluginText = { 'zh-CN'?: string; 'zh-TW'?: string; en?: string };
 
+/** 每个 release 都自带安装包，不存在顶层共用 downloads。 */
+type SetupEntry = {
+  platform?: string;
+  label?: LocalizedText;
+  url?: string;
+  size?: number;
+};
+
 type ReleaseEntry = {
   version?: string;
   date?: string;
   title?: LocalizedText;
   description?: LocalizedText;
-};
-
-type DownloadEntry = {
-  platform?: string;
-  label?: LocalizedText;
-  url?: string;
+  setup?: SetupEntry;
 };
 
 type ReleaseFile = {
-  version?: string;
-  downloads?: DownloadEntry[];
   releases?: ReleaseEntry[];
 };
 
@@ -85,6 +86,14 @@ function pickPluginText(value: PluginText | undefined, fallback: string | undefi
 
 function formatCount(value: number): string {
   return value >= 1000 ? `${(value / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(value);
+}
+
+/** setup.size 是 byte 为单位的 number；安装包尚未产出时可不填。 */
+function formatSize(bytes?: number): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function IntroPanel() {
@@ -257,23 +266,25 @@ function DownloadPanel() {
   const { locale, t } = useLocale();
   const dataVersion = import.meta.env.VITE_DATA_VERSION || '1';
   const [releases, setReleases] = useState<ReleaseEntry[]>([]);
-  const [downloads, setDownloads] = useState<DownloadEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    safeJsonFetch<ReleaseFile>(getCourseAssetUrl('Release', 'release.json'))
+    // GitHub raw 返回 text/plain，safeJsonFetch 的 content-type 检查不适用。
+    fetch(getReleaseUrl(), { headers: { Accept: 'application/json' } })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json() as Promise<ReleaseFile>;
+      })
       .then((data) => {
         if (cancelled) return;
         setReleases(Array.isArray(data?.releases) ? data.releases : []);
-        setDownloads(Array.isArray(data?.downloads) ? data.downloads : []);
         setError(false);
       })
       .catch(() => {
         if (!cancelled) {
           setReleases([]);
-          setDownloads([]);
           setError(true);
         }
       })
@@ -285,10 +296,24 @@ function DownloadPanel() {
     };
   }, []);
 
-  const downloadButtons = downloads.filter(
-    (download): download is DownloadEntry & { url: string } =>
-      (!download.platform || download.platform === 'windows') && Boolean(download.url?.trim()),
-  );
+  const setupButton = (setup: SetupEntry | undefined, primary: boolean, key: string) => {
+    if (!setup?.url?.trim() || (setup.platform && setup.platform !== 'windows')) return null;
+    return (
+      <Button
+        key={key}
+        type={primary ? 'primary' : 'default'}
+        icon={<DownloadOutlined />}
+        href={setup.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {pickText(setup.label, locale) || t('about.history.download')}
+        {formatSize(setup.size) && ` (${formatSize(setup.size)})`}
+      </Button>
+    );
+  };
+
+  const latestButton = setupButton(releases[0]?.setup, true, 'latest');
 
   const items = releases.map((release, index) => ({
     key: `${release.version || 'release'}-${index}`,
@@ -299,7 +324,12 @@ function DownloadPanel() {
         {release.date && <Text type="secondary">{release.date}</Text>}
       </Space>
     ),
-    children: <Text>{pickText(release.description, locale)}</Text>,
+    children: (
+      <Space orientation="vertical" size={8}>
+        <Text>{pickText(release.description, locale)}</Text>
+        {setupButton(release.setup, false, `setup-${index}`)}
+      </Space>
+    ),
   }));
 
   return (
@@ -308,22 +338,7 @@ function DownloadPanel() {
         {t('about.download.title')}
       </Title>
       <Paragraph type="secondary">{t('about.download.hint')}</Paragraph>
-      {downloadButtons.length > 0 && (
-        <Space wrap style={{ marginBottom: 16 }}>
-          {downloadButtons.map((download, index) => (
-            <Button
-              key={`${download.platform || 'windows'}-${index}`}
-              type="primary"
-              icon={<DownloadOutlined />}
-              href={download.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {pickText(download.label, locale) || t('about.history.download')}
-            </Button>
-          ))}
-        </Space>
-      )}
+      {latestButton && <Space wrap style={{ marginBottom: 16 }}>{latestButton}</Space>}
       <div style={{ marginBottom: 12 }}>
         <Space>
           <Text type="secondary">{t('about.history.currentVersion')}</Text>

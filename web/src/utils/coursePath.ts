@@ -65,6 +65,12 @@ export function getCourseAssetUrl(courseId: string, relativePath: string): strin
   return addVersion(`${base}/${cleanPath}`);
 }
 
+/** 发布清单不走 jsDelivr：@main 分支有 12 小时缓存且 purge 对分支无效。 */
+export function getReleaseUrl(): string {
+  if (USE_LOCAL_DATA) return '/data/Release/release.json';
+  return 'https://raw.githubusercontent.com/HKBrianNg/img-library/main/openEDU/Release/release.json';
+}
+
 export function getCourseImageUrl(courseId: string, imageLink?: string): string | undefined {
   if (!imageLink) return undefined;
   if (/^https?:\/\//.test(imageLink)) return imageLink;

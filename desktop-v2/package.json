@@ -1,6 +1,6 @@
 {
   "name": "openedu-desktop-v2",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Plugin-based OpenEDU desktop platform shell",
   "type": "module",

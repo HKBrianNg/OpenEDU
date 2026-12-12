@@ -17,6 +17,7 @@ import { useAuth, useLocale, useTheme } from '../store/appContext';
 import { LoginModal } from './LoginModal';
 import { PreferencesModal } from './PreferencesModal';
 import { UserAdminModal } from './UserAdminModal';
+import packageJson from '../../package.json';
 
 type AntdMenuItem = NonNullable<MenuProps['items']>[number];
 
@@ -28,7 +29,7 @@ interface TopMenuProps {
 }
 
 const { Header } = Layout;
-const APP_VERSION = '0.1.0';
+const APP_VERSION = packageJson.version;
 
 function buildPluginMenuItems(menus: PluginMenuEntry[]): MenuProps['items'] {
   const roots: AntdMenuItem[] = [];

@@ -4,13 +4,17 @@
   "private": true,
   "description": "Plugin package repository for OpenEDU Desktop V2",
   "type": "module",
-  "workspaces": ["plugins/*"],
+  "workspaces": [
+    "plugins/*"
+  ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json --pretty false"
+    "typecheck": "tsc --noEmit -p tsconfig.json --pretty false",
+    "build:plugin": "node scripts/build-plugin.mjs"
   },
   "devDependencies": {
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
+    "esbuild": "^0.21.5",
     "hanzi-writer": "^3.7.3",
     "jspdf": "^4.2.1",
     "react": "18.3.1",

@@ -145,6 +145,9 @@ interface LoadedPluginInstance {
 }
 
 const REGISTRY_BASE = (import.meta.env.VITE_PLUGIN_REGISTRY_URL ?? '/plugins').replace(/\/$/, '');
+/** 生产发布清单走 GitHub raw：jsDelivr 对 @main 分支缓存 12 小时，新增插件要能即时出现。 */
+const PROD_CATALOG_URL =
+  'https://raw.githubusercontent.com/HKBrianNg/img-library/main/openEDU/plugins/catalog.json';
 const STORAGE_KEY = 'openedu-v2-plugin-states.v1';
 const REGISTRY_CACHE_KEY = 'openedu-v2-plugin-registry.v1';
 
@@ -154,6 +157,15 @@ const bundleObjectUrls = new Map<string, string>();
 function registryUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   return `${REGISTRY_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/** 插件清单文件：开发用本地 manifest，生产固定读 img-library 的 plugins/catalog.json。 */
+function registryDocumentUrl(): string {
+  const override = import.meta.env.VITE_PLUGIN_REGISTRY_URL?.trim();
+  if (override) {
+    return /\.json(?:[?#]|$)/i.test(override) ? override : registryUrl('/manifest.json');
+  }
+  return import.meta.env.DEV ? '/plugins/manifest.json' : PROD_CATALOG_URL;
 }
 
 function moduleCacheKey(id: string, token?: string, hash?: string): string {
@@ -226,7 +238,7 @@ function writeCachedRegistry(registry: RemoteRegistry): void {
 
 /** Startup uses the cached manifest only; this is the sole network call to the store. */
 async function fetchRegistry(): Promise<RemoteRegistry> {
-  const response = await fetch(registryUrl('/manifest.json'), {
+  const response = await fetch(registryDocumentUrl(), {
     headers: { Accept: 'application/json' },
   });
   if (!response.ok) throw new Error(`Plugin registry failed: ${response.status}`);

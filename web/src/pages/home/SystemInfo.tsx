@@ -2,100 +2,26 @@
 //
 // 首页卡片「首页」打开的系统介绍页，用 3 个 Tab 避免整页滚动：
 //   - 系统介绍
-//   - 功能列表（按模块 + 书籍子层折叠，Web / Desktop ✅/❌）
-//   - 软件更新历史
+//   - 功能列表（= 外挂商店目录，读取 CDN 的 plugins/catalog.json）
+//   - 软件更新（= 下载软件，读取 CDN 的 Release/release.json）
 
-import { useEffect, useMemo, useState, type Key } from 'react';
-import { Button, Card, Collapse, Space, Spin, Table, Tabs, Tag, Typography, type TableProps } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, Card, Collapse, Input, Pagination, Select, Space, Spin, Tabs, Tag, Typography } from 'antd';
+import { DownloadOutlined, SearchOutlined, StarFilled } from '@ant-design/icons';
 import { SYSTEM_INFO_ROUTE } from '../../layouts/primaryMenu';
 import { getCourseAssetUrl } from '../../utils/coursePath';
 import { safeJsonFetch } from '../../utils/safeFetch';
 import { useLocale } from '../../store/LocaleContext';
 import { useTabs } from '../../store/TabContext';
 
-const { Title, Paragraph, Text } = Typography;
+const { Title, Paragraph, Text, Link } = Typography;
 
 type TabKey = 'intro' | 'features' | 'history';
 
-type FeatureRow = {
-  key: string;
-  moduleKey: string;
-  /** 可选的第二层分组：例如「幼稚园图书」下面再列每本书。 */
-  groupKey?: string;
-  nameKey: string;
-  web: boolean;
-  desktop: boolean;
-};
-
-type FeatureRecord = {
-  key: string;
-  groupKey?: string;
-  name: string;
-  web: boolean;
-  desktop: boolean;
-};
-
-/** 与 primaryMenu 的子卡片一一对应：每个 children[] 都列一行。 */
-const FEATURES: FeatureRow[] = [
-  // 仪表板
-  { key: 'dashboard-learningResults', moduleKey: 'home.card.dashboard.title', nameKey: 'dashboard.menu.learningResults.title', web: true, desktop: true },
-  { key: 'dashboard-myCalendar', moduleKey: 'home.card.dashboard.title', nameKey: 'dashboard.menu.myCalendar.title', web: true, desktop: true },
-
-  // 体育：YouTube 版与 WeChat 版分别列出
-  { key: 'sports-video', moduleKey: 'home.card.sports.title', nameKey: 'sports.menu.video.title', web: true, desktop: true },
-  { key: 'sports-wechat', moduleKey: 'home.card.sports.title', nameKey: 'sports.menu.wechat.title', web: true, desktop: true },
-
-  // 中文
-  { key: 'chinese-writing', moduleKey: 'home.card.chinese.title', nameKey: 'chinese.menu.writing.title', web: true, desktop: true },
-
-  // 英文
-  { key: 'english-wordbank', moduleKey: 'home.card.english.title', nameKey: 'english.menu.wordbank.title', web: true, desktop: true },
-  { key: 'english-300', moduleKey: 'home.card.english.title', nameKey: 'english.menu.300.title', web: true, desktop: true },
-  { key: 'english-video', moduleKey: 'home.card.english.title', nameKey: 'english.menu.video.title', web: true, desktop: true },
-  { key: 'english-short', moduleKey: 'home.card.english.title', nameKey: 'english.menu.short.title', web: true, desktop: true },
-
-  // 科学
-  { key: 'science-knowledge', moduleKey: 'home.card.science.title', nameKey: 'science.menu.knowledge.title', web: true, desktop: true },
-  { key: 'science-encyclopedia', moduleKey: 'home.card.science.title', nameKey: 'science.menu.encyclopedia.title', web: true, desktop: true },
-
-  // 音乐
-  { key: 'music-cnNursery', moduleKey: 'home.card.music.title', nameKey: 'music.menu.cnNursery.title', web: true, desktop: true },
-  { key: 'music-cnPop', moduleKey: 'home.card.music.title', nameKey: 'music.menu.cnPop.title', web: true, desktop: true },
-  { key: 'music-enNursery', moduleKey: 'home.card.music.title', nameKey: 'music.menu.enNursery.title', web: true, desktop: true },
-  { key: 'music-enPop', moduleKey: 'home.card.music.title', nameKey: 'music.menu.enPop.title', web: true, desktop: true },
-
-  // 游戏
-  { key: 'games-checkers', moduleKey: 'home.card.games.title', nameKey: 'games.menu.checkers.title', web: true, desktop: true },
-  { key: 'games-doushouqi', moduleKey: 'home.card.games.title', nameKey: 'games.menu.doushouqi.title', web: true, desktop: true },
-  { key: 'games-tictactoe', moduleKey: 'home.card.games.title', nameKey: 'games.menu.tictactoe.title', web: true, desktop: true },
-  { key: 'games-mahjong', moduleKey: 'home.card.games.title', nameKey: 'games.menu.mahjong.title', web: true, desktop: true },
-  { key: 'games-xiangqi', moduleKey: 'home.card.games.title', nameKey: 'games.menu.xiangqi.title', web: true, desktop: true },
-
-  // 书籍：在「幼稚园图书」下再列每一本书
-  { key: 'books-lesson1', moduleKey: 'home.card.books.title', groupKey: 'books.menu.kindergarten.title', nameKey: 'about.feature.books.lesson1', web: true, desktop: true },
-  { key: 'books-songs', moduleKey: 'home.card.books.title', groupKey: 'books.menu.kindergarten.title', nameKey: 'about.feature.books.songs', web: true, desktop: true },
-
-  // 数据管理（仅 Desktop）
-  { key: 'admin-songs', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.songs.title', web: false, desktop: true },
-  { key: 'admin-videos', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.videos.title', web: false, desktop: true },
-  { key: 'admin-images', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.images.title', web: false, desktop: true },
-  { key: 'admin-data', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.data.title', web: false, desktop: true },
-  { key: 'admin-voice', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.voice.title', web: false, desktop: true },
-  { key: 'admin-phone', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.phone.title', web: false, desktop: true },
-  { key: 'admin-oneDrive', moduleKey: 'home.card.admin.title', nameKey: 'admin.menu.oneDrive.title', web: false, desktop: true },
-
-  // 网页管理（仅 Desktop）
-  { key: 'webAdmin-dbTest', moduleKey: 'home.card.webAdmin.title', nameKey: 'admin.menu.dbTest.title', web: false, desktop: true },
-  { key: 'webAdmin-logs', moduleKey: 'home.card.webAdmin.title', nameKey: 'admin.menu.logs.title', web: false, desktop: true },
-  { key: 'webAdmin-users', moduleKey: 'home.card.webAdmin.title', nameKey: 'admin.menu.users.title', web: false, desktop: true },
-];
-
-const MODULE_KEYS = Array.from(new Set(FEATURES.map((row) => row.moduleKey)));
-const GROUP_KEYS = Array.from(
-  new Set(FEATURES.map((row) => row.groupKey).filter((key): key is string => Boolean(key))),
-);
-
+/** release.json 用的多语文案。 */
 type LocalizedText = { zh?: string; zhTW?: string; en?: string };
+/** 插件 manifest 用的多语文案。 */
+type PluginText = { 'zh-CN'?: string; 'zh-TW'?: string; en?: string };
 
 type ReleaseEntry = {
   version?: string;
@@ -116,11 +42,49 @@ type ReleaseFile = {
   releases?: ReleaseEntry[];
 };
 
+type PluginEntry = {
+  id: string;
+  name: string;
+  nameI18n?: PluginText;
+  version?: string;
+  entitlement?: string;
+  publisher?: string;
+  description?: string;
+  descriptionI18n?: PluginText;
+  icon?: string;
+  downloads?: number;
+  rating?: number;
+  lastUpdated?: string;
+  dataUrl?: string;
+  dataBrowserUrl?: string;
+  categories?: string[];
+};
+
+type PluginCatalog = {
+  version?: number;
+  plugins?: PluginEntry[];
+};
+
 interface SystemInfoProps {
   /** Web 的 FeaturePage 包装层传入；这里保留兜底以便直达链接也能返回。 */
   onExit?: () => void;
-  /** /about/features 直达时直接打开功能列表 Tab。 */
+  /** /about/features 直达时直接打开外挂商店 Tab。 */
   initialTab?: TabKey;
+}
+
+function pickText(value?: LocalizedText, locale = 'zh'): string {
+  if (!value) return '';
+  if (locale === 'en') return value.en || value.zh || '';
+  return value.zh || value.zhTW || value.en || '';
+}
+
+function pickPluginText(value: PluginText | undefined, fallback: string | undefined, locale: string): string {
+  if (locale === 'en') return value?.en || value?.['zh-CN'] || fallback || '';
+  return value?.['zh-CN'] || value?.['zh-TW'] || value?.en || fallback || '';
+}
+
+function formatCount(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(value);
 }
 
 function IntroPanel() {
@@ -136,7 +100,160 @@ function IntroPanel() {
   );
 }
 
-function HistoryPanel() {
+/** 功能列表 = 外挂商店：与桌面版商店同一份插件目录，网页端只展示、不安装。 */
+function PluginStorePanel() {
+  const { locale, t } = useLocale();
+  const [plugins, setPlugins] = useState<PluginEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [query, setQuery] = useState('');
+  const [moduleFilter, setModuleFilter] = useState('all');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    let cancelled = false;
+    safeJsonFetch<PluginCatalog>(getCourseAssetUrl('plugins', 'catalog.json'))
+      .then((data) => {
+        if (cancelled) return;
+        setPlugins(Array.isArray(data?.plugins) ? data.plugins : []);
+        setError(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPlugins([]);
+          setError(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const modules = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          plugins
+            .map((plugin) => plugin.entitlement)
+            .filter((value): value is string => Boolean(value)),
+        ),
+      ).sort(),
+    [plugins],
+  );
+
+  const visible = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    return plugins.filter((plugin) => {
+      const text = [
+        pickPluginText(plugin.nameI18n, plugin.name, locale),
+        plugin.id,
+        plugin.publisher,
+        pickPluginText(plugin.descriptionI18n, plugin.description, locale),
+        ...(plugin.categories ?? []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return (
+        (!keyword || text.includes(keyword)) &&
+        (moduleFilter === 'all' || plugin.entitlement === moduleFilter)
+      );
+    });
+  }, [plugins, query, moduleFilter, locale]);
+
+  const pageSize = 10;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / pageSize)));
+  const paged = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  return (
+    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+      <Text type="secondary">{t('about.features.hint')}</Text>
+      <Space wrap>
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder={t('about.store.search')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          style={{ width: 240 }}
+        />
+        <Select
+          value={moduleFilter}
+          onChange={setModuleFilter}
+          style={{ width: 170 }}
+          options={[
+            { value: 'all', label: t('about.store.allModules') },
+            ...modules.map((value) => ({ value, label: value })),
+          ]}
+        />
+        <Text type="secondary">
+          {visible.length} / {plugins.length}
+        </Text>
+      </Space>
+      {loading ? (
+        <Spin size="small" />
+      ) : error ? (
+        <Text type="secondary">{t('about.store.loadFailed')}</Text>
+      ) : visible.length === 0 ? (
+        <Text type="secondary">{t('about.store.empty')}</Text>
+      ) : (
+        <>
+          <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+            {paged.map((plugin) => (
+              <Card key={plugin.id} size="small" style={{ width: '100%' }}>
+                <Space orientation="vertical" size={4} style={{ width: '100%' }}>
+                  <Space wrap size={4}>
+                    <span style={{ fontSize: 24 }}>{plugin.icon || '🧩'}</span>
+                    <Text strong>{pickPluginText(plugin.nameI18n, plugin.name, locale)}</Text>
+                    {plugin.version && <Tag color="blue">v{plugin.version}</Tag>}
+                    {(plugin.categories ?? []).map((category) => (
+                      <Tag key={category}>{category}</Tag>
+                    ))}
+                  </Space>
+                  <Text>{pickPluginText(plugin.descriptionI18n, plugin.description, locale)}</Text>
+                  <Space wrap size={12}>
+                    {plugin.publisher && <Text type="secondary">{plugin.publisher}</Text>}
+                    <Text type="secondary">
+                      <DownloadOutlined /> {formatCount(plugin.downloads ?? 0)}
+                    </Text>
+                    {plugin.rating ? (
+                      <Text type="secondary">
+                        <StarFilled style={{ color: '#faad14' }} /> {plugin.rating}
+                      </Text>
+                    ) : null}
+                    {plugin.dataUrl && (
+                      <Link href={plugin.dataUrl} target="_blank" rel="noopener noreferrer">
+                        {t('about.store.data')}
+                      </Link>
+                    )}
+                    {plugin.dataBrowserUrl && (
+                      <Link href={plugin.dataBrowserUrl} target="_blank" rel="noopener noreferrer">
+                        {t('about.store.files')}
+                      </Link>
+                    )}
+                  </Space>
+                </Space>
+              </Card>
+            ))}
+          </Space>
+          <Pagination
+            current={currentPage}
+            pageSize={pageSize}
+            total={visible.length}
+            onChange={setPage}
+            showSizeChanger={false}
+          />
+        </>
+      )}
+      <Text type="secondary">{t('about.store.desktopOnly')}</Text>
+    </Space>
+  );
+}
+
+/** 软件更新 = 下载软件：先给安装包按钮，再列更新历史。 */
+function DownloadPanel() {
   const { locale, t } = useLocale();
   const dataVersion = import.meta.env.VITE_DATA_VERSION || '1';
   const [releases, setReleases] = useState<ReleaseEntry[]>([]);
@@ -168,12 +285,6 @@ function HistoryPanel() {
     };
   }, []);
 
-  const pickText = (value?: LocalizedText) => {
-    if (!value) return '';
-    if (locale === 'en') return value.en || value.zh || '';
-    return value.zh || value.zhTW || value.en || '';
-  };
-
   const downloadButtons = downloads.filter(
     (download): download is DownloadEntry & { url: string } =>
       (!download.platform || download.platform === 'windows') && Boolean(download.url?.trim()),
@@ -184,37 +295,42 @@ function HistoryPanel() {
     label: (
       <Space wrap>
         {release.version && <Tag color="blue">v{release.version}</Tag>}
-        <Text strong>{pickText(release.title) || t('about.history.title')}</Text>
+        <Text strong>{pickText(release.title, locale) || t('about.history.title')}</Text>
         {release.date && <Text type="secondary">{release.date}</Text>}
       </Space>
     ),
-    children: <Text>{pickText(release.description)}</Text>,
+    children: <Text>{pickText(release.description, locale)}</Text>,
   }));
 
   return (
     <div>
       <Title level={3} style={{ marginTop: 0 }}>
-        {t('about.history.title')}
+        {t('about.download.title')}
       </Title>
-      <Space style={{ marginBottom: 12 }}>
-        <Text type="secondary">{t('about.history.currentVersion')}</Text>
-        <Tag color="blue">v{dataVersion}</Tag>
-      </Space>
+      <Paragraph type="secondary">{t('about.download.hint')}</Paragraph>
       {downloadButtons.length > 0 && (
-        <Space wrap style={{ marginBottom: 12 }}>
+        <Space wrap style={{ marginBottom: 16 }}>
           {downloadButtons.map((download, index) => (
             <Button
               key={`${download.platform || 'windows'}-${index}`}
               type="primary"
+              icon={<DownloadOutlined />}
               href={download.url}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {pickText(download.label) || t('about.history.download')}
+              {pickText(download.label, locale) || t('about.history.download')}
             </Button>
           ))}
         </Space>
       )}
+      <div style={{ marginBottom: 12 }}>
+        <Space>
+          <Text type="secondary">{t('about.history.currentVersion')}</Text>
+          <Tag color="blue">v{dataVersion}</Tag>
+        </Space>
+      </div>
+      <Title level={4}>{t('about.history.title')}</Title>
       {loading ? (
         <Spin size="small" />
       ) : error ? (
@@ -225,138 +341,6 @@ function HistoryPanel() {
         <Text type="secondary">{t('about.history.empty')}</Text>
       )}
     </div>
-  );
-}
-
-function FeatureList() {
-  const { t } = useLocale();
-  // 默认全部收起：配合上层 3 个 Tab，避免一进来就要长距离滚动。
-  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
-  const [expandedGroupKeys, setExpandedGroupKeys] = useState<string[]>([]);
-
-  const columns: TableProps<FeatureRecord>['columns'] = [
-    { title: t('about.table.feature'), dataIndex: 'name', key: 'name' },
-    {
-      title: t('about.table.web'),
-      dataIndex: 'web',
-      key: 'web',
-      align: 'center' as const,
-      width: 120,
-      render: (value: boolean) => (value ? '✅' : '❌'),
-    },
-    {
-      title: t('about.table.desktop'),
-      dataIndex: 'desktop',
-      key: 'desktop',
-      align: 'center' as const,
-      width: 120,
-      render: (value: boolean) => (value ? '✅' : '❌'),
-    },
-  ];
-
-  const renderTable = (items: FeatureRecord[]) => (
-    <Table<FeatureRecord>
-      columns={columns}
-      dataSource={items}
-      pagination={false}
-      size="small"
-      bordered
-    />
-  );
-
-  const modules = useMemo(() => {
-    const map = new Map<string, FeatureRecord[]>();
-    FEATURES.forEach((row) => {
-      const list = map.get(row.moduleKey) ?? [];
-      list.push({
-        key: row.key,
-        groupKey: row.groupKey,
-        name: t(row.nameKey),
-        web: row.web,
-        desktop: row.desktop,
-      });
-      map.set(row.moduleKey, list);
-    });
-    return MODULE_KEYS.map((key) => {
-      const items = map.get(key) ?? [];
-      const groupKeys = Array.from(
-        new Set(items.map((item) => item.groupKey).filter((g): g is string => Boolean(g))),
-      );
-      return {
-        key,
-        title: t(key),
-        items,
-        groups: groupKeys.map((groupKey) => ({
-          key: groupKey,
-          title: t(groupKey),
-          items: items.filter((item) => item.groupKey === groupKey),
-        })),
-      };
-    });
-  }, [t]);
-
-  const toKeys = (keys: Key | Key[]) => (Array.isArray(keys) ? keys : [keys]).map(String);
-
-  const collapseItems = modules.map((module) => ({
-    key: module.key,
-    label: (
-      <Space>
-        <Text strong>{module.title}</Text>
-        <Text type="secondary">{module.items.length}</Text>
-      </Space>
-    ),
-    children: (
-      <Space direction="vertical" size={8} style={{ width: '100%' }}>
-        {module.items.some((item) => !item.groupKey) &&
-          renderTable(module.items.filter((item) => !item.groupKey))}
-        {module.groups.map((group) => (
-          <Collapse
-            key={group.key}
-            size="small"
-            items={[
-              {
-                key: group.key,
-                label: <Text strong>{group.title}</Text>,
-                children: renderTable(group.items),
-              },
-            ]}
-            activeKey={expandedGroupKeys.includes(group.key) ? [group.key] : []}
-            onChange={(keys) => setExpandedGroupKeys(toKeys(keys))}
-          />
-        ))}
-      </Space>
-    ),
-  }));
-
-  return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <div>
-        <Text type="secondary">{t('about.features.hint')}</Text>
-      </div>
-      <Space>
-        <Button
-          onClick={() => {
-            setExpandedKeys(MODULE_KEYS);
-            setExpandedGroupKeys(GROUP_KEYS);
-          }}
-        >
-          {t('about.features.expandAll')}
-        </Button>
-        <Button
-          onClick={() => {
-            setExpandedKeys([]);
-            setExpandedGroupKeys([]);
-          }}
-        >
-          {t('about.features.collapseAll')}
-        </Button>
-      </Space>
-      <Collapse
-        items={collapseItems}
-        activeKey={expandedKeys}
-        onChange={(keys) => setExpandedKeys(toKeys(keys))}
-      />
-    </Space>
   );
 }
 
@@ -384,8 +368,8 @@ export function SystemInfo({ onExit, initialTab = 'intro' }: SystemInfoProps) {
           onChange={(key) => setActiveTab(key as TabKey)}
           items={[
             { key: 'intro', label: t('about.title'), children: <IntroPanel /> },
-            { key: 'features', label: t('about.features.title'), children: <FeatureList /> },
-            { key: 'history', label: t('about.history.title'), children: <HistoryPanel /> },
+            { key: 'features', label: t('about.features.title'), children: <PluginStorePanel /> },
+            { key: 'history', label: t('about.download.title'), children: <DownloadPanel /> },
           ]}
         />
         <div style={{ marginTop: 16 }}>
@@ -398,7 +382,7 @@ export function SystemInfo({ onExit, initialTab = 'intro' }: SystemInfoProps) {
   );
 }
 
-/** 兼容原有 /about/features 直达：同一个页面直接打开功能列表 Tab。 */
+/** 兼容原有 /about/features 直达：同一个页面直接打开外挂商店 Tab。 */
 export function SystemFeatures(props: SystemInfoProps) {
   return <SystemInfo {...props} initialTab="features" />;
 }

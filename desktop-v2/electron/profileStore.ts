@@ -62,6 +62,36 @@ const SAFE_FILE_ID = /^[A-Za-z0-9._-]+$/;
 
 let activeSession: SessionRecord | null = null;
 
+const ROOT_ID = 'root';
+const ROOT_EMAIL = 'root@openedu.local';
+const ROOT_DEFAULT_PASSWORD = '12345678';
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const digest = crypto.scryptSync(password, salt, 32).toString('hex');
+  return `scrypt$${salt}$${digest}`;
+}
+
+/** 保证全新安装也能登入：首次启动写入内置管理员账号，已有档案则不覆盖。 */
+export function ensureBuiltInRoot(): void {
+  const dir = profileDirectory();
+  const file = path.join(dir, `${ROOT_ID}.json`);
+  if (fs.existsSync(file)) return;
+  const profile = {
+    name: ROOT_ID,
+    email: ROOT_EMAIL,
+    role: 'admin',
+    password: hashPassword(ROOT_DEFAULT_PASSWORD),
+    preference: normalizePreference(undefined),
+  };
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(profile, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  } catch {
+    /* profile directory unavailable; existing profiles stay usable */
+  }
+}
+
 function configuredProfileDir(): string | null {
   const raw = process.env.PROFILE_LOCATION || process.env.VITE_PROFILE_LOCATION;
   if (!raw || !raw.trim()) return null;
@@ -270,4 +300,99 @@ export function restoreProfileSession(payload: {
 export function logoutProfile(): { ok: true } {
   clearSession();
   return { ok: true };
+}
+
+export interface ProfileSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export interface ListProfilesResult {
+  ok: boolean;
+  code?: string;
+  users?: ProfileSummary[];
+}
+
+export interface CreateProfileResult {
+  ok: boolean;
+  code?: string;
+  user?: ProfileSummary;
+}
+
+/** 以主进程的会话与档案角色为准，不信任渲染层传入的 role。 */
+function requireAdmin(payload: Record<string, unknown>): string | null {
+  const token = typeof payload.token === 'string' ? payload.token : '';
+  const id = typeof payload.id === 'string' && SAFE_FILE_ID.test(payload.id) ? payload.id : '';
+  const session = loadSession();
+  if (!token || !id || !session || session.token !== token || session.userId !== id) {
+    return 'INVALID_SESSION';
+  }
+  const profile = readProfile(path.join(profileDirectory(), `${id}.json`));
+  if (!profile) return 'INVALID_SESSION';
+  if (profile.role !== 'admin') return 'FORBIDDEN';
+  return null;
+}
+
+export function listProfiles(payload: Record<string, unknown>): ListProfilesResult {
+  const denied = requireAdmin(payload);
+  if (denied) return { ok: false, code: denied };
+
+  const users: ProfileSummary[] = [];
+  for (const file of listProfileFiles()) {
+    const profile = readProfile(file);
+    if (!profile) continue;
+    users.push({
+      id: path.basename(file, '.json'),
+      name: profile.name,
+      email: profile.email,
+      role: profile.role,
+    });
+  }
+  return { ok: true, users };
+}
+
+export function createProfile(payload: Record<string, unknown>): CreateProfileResult {
+  const denied = requireAdmin(payload);
+  if (denied) return { ok: false, code: denied };
+
+  const id = typeof payload.userId === 'string' ? payload.userId.trim() : '';
+  const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+  const email = typeof payload.email === 'string' ? payload.email.trim() : '';
+  const password = typeof payload.password === 'string' ? payload.password : '';
+  const role = payload.role === 'admin' ? 'admin' : 'user';
+
+  if (!id || !name || !email || !password) return { ok: false, code: 'INVALID_INPUT' };
+  if (!SAFE_FILE_ID.test(id) || id.startsWith('.')) return { ok: false, code: 'ID_INVALID' };
+  if (password.length < 8) return { ok: false, code: 'WEAK_PASSWORD' };
+
+  for (const existing of listProfileFiles()) {
+    const profile = readProfile(existing);
+    if (!profile) continue;
+    if (
+      path.basename(existing, '.json').toLowerCase() === id.toLowerCase() ||
+      profile.name.toLowerCase() === name.toLowerCase() ||
+      profile.email.toLowerCase() === email.toLowerCase()
+    ) {
+      return { ok: false, code: 'DUPLICATE' };
+    }
+  }
+
+  const dir = profileDirectory();
+  const file = path.join(dir, `${id}.json`);
+  const next = {
+    name,
+    email,
+    role,
+    password: hashPassword(password),
+    preference: normalizePreference(undefined),
+  };
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  } catch {
+    return { ok: false, code: 'WRITE_FAILED' };
+  }
+  return { ok: true, user: { id, name, email, role } };
 }

@@ -49,7 +49,10 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
           label={t('auth.email')}
           rules={[
             { required: true, message: t('auth.emailRequired') },
-            { type: 'email', message: t('auth.emailInvalid') },
+            {
+              pattern: /^(?:[^\s@]+@[^\s@]+\.[^\s@]+|[A-Za-z0-9._-]+)$/,
+              message: t('auth.emailInvalid'),
+            },
           ]}
         >
           <Input size="large" prefix={<UserOutlined />} />

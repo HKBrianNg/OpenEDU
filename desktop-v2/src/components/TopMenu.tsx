@@ -8,6 +8,7 @@ import {
   MoonOutlined,
   SettingOutlined,
   SunOutlined,
+  TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import type { PluginMenuEntry } from '../../../desktop-v2-plugin/shared/pluginTypes';
@@ -15,6 +16,7 @@ import { isAdminRoute, isAdminSession } from '../adminAccess';
 import { useAuth, useLocale, useTheme } from '../store/appContext';
 import { LoginModal } from './LoginModal';
 import { PreferencesModal } from './PreferencesModal';
+import { UserAdminModal } from './UserAdminModal';
 
 type AntdMenuItem = NonNullable<MenuProps['items']>[number];
 
@@ -63,6 +65,7 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
   const { message } = App.useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
+  const [userAdminOpen, setUserAdminOpen] = useState(false);
   const isAdmin = isAdminSession(user, isAuthenticated);
   const visiblePluginMenus = pluginMenus.filter(
     (menu) => isAdmin || !isAdminRoute(menu.route),
@@ -106,6 +109,16 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
       label: t('shell.preferences'),
       onClick: () => setPrefOpen(true),
     },
+    ...(isAdmin
+      ? [
+          {
+            key: 'users',
+            icon: <TeamOutlined />,
+            label: t('userAdmin.title'),
+            onClick: () => setUserAdminOpen(true),
+          },
+        ]
+      : []),
     {
       key: 'logout',
       icon: <LogoutOutlined />,
@@ -113,6 +126,7 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
       onClick: () => {
         logout();
         setPrefOpen(false);
+        setUserAdminOpen(false);
         message.success(t('shell.logout'));
         onHome();
       },
@@ -181,6 +195,7 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
 
       <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
       <PreferencesModal open={prefOpen} onClose={() => setPrefOpen(false)} />
+      <UserAdminModal open={userAdminOpen} onClose={() => setUserAdminOpen(false)} />
     </Header>
   );
 }

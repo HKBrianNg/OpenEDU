@@ -30,6 +30,13 @@ export function HomePage({ onNavigate }: HomePageProps) {
           gap: 12,
         }}
       >
+        <ModuleCard
+          icon={<span>ℹ️</span>}
+          title={t('homeCard.title')}
+          description={t('homeCard.desc')}
+          gradient="linear-gradient(135deg,#91caff,#b7eb8f)"
+          onClick={() => onNavigate('/about')}
+        />
         {visibleSlots.map((slot) => (
           <ModuleCard
             key={slot.id}

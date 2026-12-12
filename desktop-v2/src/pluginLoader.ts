@@ -146,6 +146,7 @@ interface LoadedPluginInstance {
 
 const REGISTRY_BASE = (import.meta.env.VITE_PLUGIN_REGISTRY_URL ?? '/plugins').replace(/\/$/, '');
 const STORAGE_KEY = 'openedu-v2-plugin-states.v1';
+const REGISTRY_CACHE_KEY = 'openedu-v2-plugin-registry.v1';
 
 const moduleCache = new Map<string, { default: PluginModule }>();
 const bundleObjectUrls = new Map<string, string>();
@@ -202,6 +203,28 @@ async function purgeCachedBundle(entry: ManifestEntry, ...extraUrls: (string | u
   }
 }
 
+function readCachedRegistry(): RemoteRegistry | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(REGISTRY_CACHE_KEY);
+    if (!raw) return null;
+    const registry = JSON.parse(raw) as RemoteRegistry;
+    return Array.isArray(registry.plugins) ? registry : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedRegistry(registry: RemoteRegistry): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(REGISTRY_CACHE_KEY, JSON.stringify(registry));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Startup uses the cached manifest only; this is the sole network call to the store. */
 async function fetchRegistry(): Promise<RemoteRegistry> {
   const response = await fetch(registryUrl('/manifest.json'), {
     headers: { Accept: 'application/json' },
@@ -210,6 +233,7 @@ async function fetchRegistry(): Promise<RemoteRegistry> {
 
   const registry = (await response.json()) as RemoteRegistry;
   if (!Array.isArray(registry.plugins)) throw new Error('Invalid plugin registry');
+  writeCachedRegistry(registry);
   return registry;
 }
 
@@ -344,6 +368,16 @@ async function ensurePluginBundle(
   return downloadPluginBundle(entry, token, onProgress);
 }
 
+/** Startup activation: use the persisted bundle only, never touch the network. */
+async function ensureLocalPluginBundle(entry: ManifestEntry): Promise<StoredPluginBundle> {
+  const stored = await getPluginBundle(entry.id).catch(() => undefined);
+  if (stored && stored.version === entry.manifest.version) {
+    downloadedIds.add(entry.id);
+    return stored;
+  }
+  throw new Error(`Plugin bundle not available offline: ${entry.id}`);
+}
+
 function readStoredStates(): Record<string, PluginState> {
   if (typeof localStorage === 'undefined') return {};
   try {
@@ -378,8 +412,12 @@ function writeStoredStates(states: Record<string, PluginState>): void {
 export async function loadPlugins(
   platformT: (key: string) => string,
   locale: PluginLocale = 'zh-CN',
+  mode: 'local' | 'remote' = 'local',
 ): Promise<LoadedPlugins> {
-  const registry = await fetchRegistry();
+  const offline = mode !== 'remote';
+  const registry: RemoteRegistry = offline
+    ? (readCachedRegistry() ?? { plugins: [] })
+    : await fetchRegistry();
   const entries: ManifestEntry[] = registry.plugins
     .filter(
       (plugin) =>
@@ -413,7 +451,8 @@ export async function loadPlugins(
       ...(stored?.installToken ? { installToken: stored.installToken } : {}),
     };
   });
-  writeStoredStates(states);
+  // 没有清单时不要清空本机安装状态（首次启动、尚未连线的离线情境）。
+  if (entries.length > 0) writeStoredStates(states);
 
   const routeMap = new Map<string, PluginRoute>();
   const menuMap = new Map<string, PluginMenuEntry>();
@@ -514,6 +553,7 @@ export async function loadPlugins(
     id: string,
     forceDownload = false,
     onProgress?: PluginDownloadProgressCallback,
+    allowDownload = true,
   ): Promise<void> {
     if (instances.has(id)) return;
     const entry = entryById.get(id);
@@ -525,12 +565,14 @@ export async function loadPlugins(
     try {
       let stored = forceDownload
         ? await downloadPluginBundle(entry, state.installToken, onProgress)
-        : await ensurePluginBundle(entry, state.installToken, onProgress);
+        : allowDownload
+          ? await ensurePluginBundle(entry, state.installToken, onProgress)
+          : await ensureLocalPluginBundle(entry);
       let module: { default: PluginModule };
       try {
         module = await loadStoredModule(entry, stored, state.installToken);
       } catch (loadError) {
-        if (forceDownload) throw loadError;
+        if (forceDownload || !allowDownload) throw loadError;
         stored = await downloadPluginBundle(entry, state.installToken, onProgress);
         module = await loadStoredModule(entry, stored, state.installToken);
       }
@@ -673,7 +715,7 @@ export async function loadPlugins(
 
   for (const entry of entries) {
     try {
-      await activatePlugin(entry.id);
+      await activatePlugin(entry.id, false, undefined, !offline);
     } catch {
       /* Keep the platform shell available even if one stored plugin cannot load. */
     }

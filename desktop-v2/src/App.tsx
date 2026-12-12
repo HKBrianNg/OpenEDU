@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   App as AntdApp,
@@ -20,12 +20,14 @@ import {
   AppstoreOutlined,
   DownOutlined,
   DownloadOutlined,
+  ReloadOutlined,
   SearchOutlined,
   StarFilled,
 } from '@ant-design/icons';
 import { isAdminEntitlement, isAdminRoute, isAdminSession } from './adminAccess';
 import { TopMenu } from './components/TopMenu';
 import { TabShell } from './layouts/TabShell';
+import { HomeInfoPage, type PluginAction } from './pages/HomeInfoPage';
 import { HomePage } from './pages/HomePage';
 import { MarketplacePage } from './pages/MarketplacePage';
 import {
@@ -65,13 +67,24 @@ interface SidebarProps {
   plugins: LoadedPlugins | null;
   isDark: boolean;
   isAdmin: boolean;
+  connecting: boolean;
   t: (key: string) => string;
   onNavigate: (route: string) => void;
   onPluginAction: (id: string, action: PluginAction) => void;
+  onConnect: () => void;
 }
 
 /** 平台全域外掛商店面板；模組與功能導覽由 TopMenu 負責，不在此重複。 */
-function Sidebar({ plugins, isDark, isAdmin, t, onNavigate, onPluginAction }: SidebarProps) {
+function Sidebar({
+  plugins,
+  isDark,
+  isAdmin,
+  connecting,
+  t,
+  onNavigate,
+  onPluginAction,
+  onConnect,
+}: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
@@ -194,6 +207,17 @@ function Sidebar({ plugins, isDark, isAdmin, t, onNavigate, onPluginAction }: Si
               <AppstoreOutlined />
               <span style={{ fontSize: 13, fontWeight: 700 }}>{t('shell.marketplace')}</span>
               <Tag style={{ marginInlineEnd: 0 }}>{visiblePlugins.length}</Tag>
+              <Tooltip title={t('marketplace.refresh')}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  loading={connecting}
+                  onClick={onConnect}
+                  aria-label={t('marketplace.refresh')}
+                  style={{ marginInlineStart: 'auto' }}
+                />
+              </Tooltip>
             </div>
             <div
               style={{
@@ -232,6 +256,19 @@ function Sidebar({ plugins, isDark, isAdmin, t, onNavigate, onPluginAction }: Si
             </div>
           </>
         )}
+        {collapsed && (
+          <Tooltip title={t('marketplace.refresh')} placement="right">
+            <Button
+              type="text"
+              size="small"
+              icon={<ReloadOutlined />}
+              loading={connecting}
+              onClick={onConnect}
+              aria-label={t('marketplace.refresh')}
+              style={{ width: '100%', height: 36 }}
+            />
+          </Tooltip>
+        )}
         <div
           className="custom-scroll"
           style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}
@@ -242,9 +279,34 @@ function Sidebar({ plugins, isDark, isAdmin, t, onNavigate, onPluginAction }: Si
             </div>
           )}
           {plugins && visiblePlugins.length === 0 && (
-            <div style={{ padding: 16, color: muted, fontSize: 12, textAlign: 'center' }}>
-              {t('marketplace.noResults')}
-            </div>
+            plugins.pluginStates.length === 0 ? (
+              <div
+                style={{
+                  padding: 16,
+                  display: 'grid',
+                  gap: 10,
+                  justifyItems: 'center',
+                  color: muted,
+                  fontSize: 12,
+                  textAlign: 'center',
+                }}
+              >
+                <span>{t('marketplace.notConnected')}</span>
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<ReloadOutlined />}
+                  loading={connecting}
+                  onClick={onConnect}
+                >
+                  {t('marketplace.connect')}
+                </Button>
+              </div>
+            ) : (
+              <div style={{ padding: 16, color: muted, fontSize: 12, textAlign: 'center' }}>
+                {t('marketplace.noResults')}
+              </div>
+            )
           )}
           {visiblePlugins.map((plugin) => {
             const openDetails = () => onNavigate(`/marketplace/${plugin.id}`);
@@ -396,8 +458,6 @@ function Sidebar({ plugins, isDark, isAdmin, t, onNavigate, onPluginAction }: Si
   );
 }
 
-type PluginAction = 'install' | 'uninstall' | 'enable' | 'disable';
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -439,7 +499,9 @@ function Shell() {
   const { user, isAuthenticated } = useAuth();
   const [plugins, setPlugins] = useState<LoadedPlugins | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
 
+  // 启动与切换语言都只读本机缓存，不对外挂商店发出任何请求。
   useEffect(() => {
     let cancelled = false;
     loadPlugins((key) => t(key), locale)
@@ -454,6 +516,19 @@ function Shell() {
     return () => {
       cancelled = true;
     };
+  }, [locale, t]);
+
+  const connectMarketplace = useCallback(async () => {
+    setConnecting(true);
+    setLoadError(null);
+    try {
+      const result = await loadPlugins((key) => t(key), locale, 'remote');
+      setPlugins(result);
+    } catch (error: unknown) {
+      setLoadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setConnecting(false);
+    }
   }, [locale, t]);
 
   const isAdmin = isAdminSession(user, isAuthenticated);
@@ -559,6 +634,16 @@ function Shell() {
     if (deniedAdminRoute) {
       return <HomePage onNavigate={navigate} />;
     }
+    if (normalizeRoute(activeRoute) === '/about') {
+      return (
+        <HomeInfoPage
+          plugins={plugins}
+          connecting={connecting}
+          onConnect={() => void connectMarketplace()}
+          onPluginAction={(id, action) => void handlePluginAction(id, action)}
+        />
+      );
+    }
     if (marketplaceMatch) {
       return (
         <MarketplacePage
@@ -595,9 +680,11 @@ function Shell() {
           plugins={plugins}
           isDark={isDark}
           isAdmin={isAdmin}
+          connecting={connecting}
           t={t}
           onNavigate={navigate}
           onPluginAction={(id, action) => void handlePluginAction(id, action)}
+          onConnect={() => void connectMarketplace()}
         />
         <Content
           style={{

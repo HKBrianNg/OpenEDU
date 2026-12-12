@@ -136,6 +136,33 @@ interface RestoreSessionResult {
   user?: AuthUser;
 }
 
+export interface UserProfileSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export interface CreateUserInput {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  role: 'admin' | 'user';
+}
+
+interface ListUsersResult {
+  ok: boolean;
+  code?: string;
+  users?: UserProfileSummary[];
+}
+
+interface CreateUserResult {
+  ok: boolean;
+  code?: string;
+  user?: UserProfileSummary;
+}
+
 type IpcBridge = {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
 };
@@ -160,6 +187,8 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
+  listUsers: () => Promise<ListUsersResult>;
+  createUser: (input: CreateUserInput) => Promise<CreateUserResult>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -168,6 +197,8 @@ const AuthContext = createContext<AuthContextValue>({
   isAuthenticated: false,
   login: async () => ({ ok: false }),
   logout: async () => {},
+  listUsers: async () => ({ ok: false }),
+  createUser: async () => ({ ok: false }),
 });
 
 function loadUser(): AuthUser | null {
@@ -227,6 +258,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [clearSession]);
 
+  const listUsers = useCallback(async (): Promise<ListUsersResult> => {
+    try {
+      return await invokeProfile<ListUsersResult>('profile:list', {
+        token: token ?? '',
+        id: user?.id ?? '',
+      });
+    } catch {
+      return { ok: false, code: 'NETWORK_ERROR' };
+    }
+  }, [token, user]);
+
+  const createUser = useCallback(
+    async (input: CreateUserInput): Promise<CreateUserResult> => {
+      try {
+        return await invokeProfile<CreateUserResult>('profile:create', {
+          token: token ?? '',
+          id: user?.id ?? '',
+          userId: input.id,
+          name: input.name,
+          email: input.email,
+          password: input.password,
+          role: input.role,
+        });
+      } catch {
+        return { ok: false, code: 'NETWORK_ERROR' };
+      }
+    },
+    [token, user],
+  );
+
   useEffect(() => {
     const savedToken = token;
     const savedUser = user;
@@ -253,7 +314,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, isAuthenticated: Boolean(token && user), login, logout }}
+      value={{
+        user,
+        token,
+        isAuthenticated: Boolean(token && user),
+        login,
+        logout,
+        listUsers,
+        createUser,
+      }}
     >
       {children}
     </AuthContext.Provider>

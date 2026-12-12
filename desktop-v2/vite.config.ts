@@ -7,7 +7,14 @@ import electron from 'vite-plugin-electron/simple';
 import react from '@vitejs/plugin-react';
 import type { DataEntry, ProbeResult, TextResult } from '../desktop-v2-plugin/shared/pluginTypes';
 import { handleModuleRequest, isAdminDataNamespace } from './dev/dataAdminModules';
-import { loginWithProfile, logoutProfile, restoreProfileSession } from './electron/profileStore';
+import {
+  createProfile,
+  ensureBuiltInRoot,
+  listProfiles,
+  loginWithProfile,
+  logoutProfile,
+  restoreProfileSession,
+} from './electron/profileStore';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
 const pluginRoot = resolve(projectRoot, '../desktop-v2-plugin/plugins');
@@ -243,6 +250,7 @@ function profileApi(): Plugin {
   return {
     name: 'openedu-profile-api',
     configureServer(server) {
+      ensureBuiltInRoot();
       server.middlewares.use(
         async (req: IncomingMessage, res: ServerResponse<IncomingMessage>, next) => {
           const requestPath = (req.url ?? '').split('?')[0];
@@ -271,6 +279,14 @@ function profileApi(): Plugin {
           }
           if (requestPath === '/api/profile/logout') {
             sendJson(res, 200, logoutProfile());
+            return;
+          }
+          if (requestPath === '/api/profile/list') {
+            sendJson(res, 200, listProfiles(payload));
+            return;
+          }
+          if (requestPath === '/api/profile/create') {
+            sendJson(res, 200, createProfile(payload));
             return;
           }
           next();

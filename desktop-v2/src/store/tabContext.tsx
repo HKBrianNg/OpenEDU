@@ -21,6 +21,7 @@ export function isNavigationRoute(route: string): boolean {
   const normalized = normalizeRoute(route);
   return (
     normalized === '/' ||
+    normalized === '/about' ||
     normalized === '/marketplace' ||
     /^\/marketplace\/[^/]+$/.test(normalized) ||
     CORE_ROUTES.has(normalized)

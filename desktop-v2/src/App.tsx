@@ -312,7 +312,7 @@ function Sidebar({
             const openDetails = () => onNavigate(`/marketplace/${plugin.id}`);
             if (collapsed) {
               return (
-                <Tooltip key={plugin.id} title={plugin.name} placement="right">
+                <Tooltip key={plugin.id} title={`${plugin.name} v${plugin.version}`} placement="right">
                   <button
                     type="button"
                     onClick={openDetails}
@@ -405,6 +405,9 @@ function Sidebar({
                       whiteSpace: 'nowrap',
                     }}
                   >
+                    <span style={{ color: text, fontWeight: 600, flexShrink: 0 }}>
+                      v{plugin.version}
+                    </span>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {plugin.publisher}
                     </span>

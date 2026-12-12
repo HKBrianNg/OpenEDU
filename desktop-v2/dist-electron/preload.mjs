@@ -1,1 +1,7 @@
-"use strict";const e=require("electron");e.contextBridge.exposeInMainWorld("ipcRenderer",{invoke(r,...n){return e.ipcRenderer.invoke(r,...n)}});
+"use strict";
+const electron = require("electron");
+electron.contextBridge.exposeInMainWorld("ipcRenderer", {
+  invoke(channel, ...args) {
+    return electron.ipcRenderer.invoke(channel, ...args);
+  }
+});

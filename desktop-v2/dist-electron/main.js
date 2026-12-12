@@ -1,245 +1,310 @@
-import { ipcMain as a, app as h, BrowserWindow as N, shell as b } from "electron";
-import i from "node:path";
-import { fileURLToPath as C } from "node:url";
-import d from "node:crypto";
-import s from "node:fs";
-import j from "node:os";
-const w = /^[A-Za-z0-9._-]+$/;
-let u = null;
-const D = "root", T = "root@openedu.local", $ = "12345678";
-function v(e) {
-  const n = d.randomBytes(16).toString("hex"), t = d.scryptSync(e, n, 32).toString("hex");
-  return `scrypt$${n}$${t}`;
+import { ipcMain, app, BrowserWindow, shell } from "electron";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+const SAFE_FILE_ID = /^[A-Za-z0-9._-]+$/;
+let activeSession = null;
+const ROOT_ID = "root";
+const ROOT_EMAIL = "root@openedu.local";
+const ROOT_DEFAULT_PASSWORD = "12345678";
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const digest = crypto.scryptSync(password, salt, 32).toString("hex");
+  return `scrypt$${salt}$${digest}`;
 }
-function x() {
-  const e = f(), n = i.join(e, `${D}.json`);
-  if (s.existsSync(n)) return;
-  const t = {
-    name: D,
-    email: T,
+function ensureBuiltInRoot() {
+  const dir = profileDirectory();
+  const file = path.join(dir, `${ROOT_ID}.json`);
+  if (fs.existsSync(file)) return;
+  const profile = {
+    name: ROOT_ID,
+    email: ROOT_EMAIL,
     role: "admin",
-    password: v($),
-    preference: _(void 0)
+    password: hashPassword(ROOT_DEFAULT_PASSWORD),
+    preference: normalizePreference(void 0)
   };
   try {
-    s.mkdirSync(e, { recursive: !0 }), s.writeFileSync(n, `${JSON.stringify(t, null, 2)}
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(profile, null, 2)}
 `, { encoding: "utf8", flag: "wx" });
   } catch {
   }
 }
-function V() {
-  const e = process.env.PROFILE_LOCATION || process.env.VITE_PROFILE_LOCATION;
-  if (!e || !e.trim()) return null;
-  const n = e.trim(), t = n.startsWith("~") ? i.join(j.homedir(), n.slice(1).replace(/^[\\/]/, "")) : n;
-  return i.isAbsolute(t) ? t : i.resolve(t);
+function configuredProfileDir() {
+  const raw = process.env.PROFILE_LOCATION || process.env.VITE_PROFILE_LOCATION;
+  if (!raw || !raw.trim()) return null;
+  const value = raw.trim();
+  const expanded = value.startsWith("~") ? path.join(os.homedir(), value.slice(1).replace(/^[\\/]/, "")) : value;
+  return path.isAbsolute(expanded) ? expanded : path.resolve(expanded);
 }
-function f() {
-  return V() ?? i.join(j.homedir(), "OpenEDUProfiles");
+function profileDirectory() {
+  return configuredProfileDir() ?? path.join(os.homedir(), "OpenEDUProfiles");
 }
-function I() {
-  return i.join(f(), ".session.json");
+function sessionFile() {
+  return path.join(profileDirectory(), ".session.json");
 }
-function A(e) {
-  s.mkdirSync(f(), { recursive: !0 }), s.writeFileSync(I(), `${JSON.stringify(e, null, 2)}
-`, "utf8"), u = e;
+function writeSession(session) {
+  fs.mkdirSync(profileDirectory(), { recursive: true });
+  fs.writeFileSync(sessionFile(), `${JSON.stringify(session, null, 2)}
+`, "utf8");
+  activeSession = session;
 }
-function S() {
-  u = null;
+function clearSession() {
+  activeSession = null;
   try {
-    s.unlinkSync(I());
+    fs.unlinkSync(sessionFile());
   } catch {
   }
 }
-function P() {
-  if (u) return u;
+function loadSession() {
+  if (activeSession) return activeSession;
   try {
-    const e = JSON.parse(s.readFileSync(I(), "utf8"));
-    return typeof e.token != "string" || typeof e.userId != "string" || typeof e.role != "string" ? null : (u = { token: e.token, userId: e.userId, role: e.role }, u);
+    const raw = JSON.parse(fs.readFileSync(sessionFile(), "utf8"));
+    if (typeof raw.token !== "string" || typeof raw.userId !== "string" || typeof raw.role !== "string") {
+      return null;
+    }
+    activeSession = { token: raw.token, userId: raw.userId, role: raw.role };
+    return activeSession;
   } catch {
     return null;
   }
 }
-function k() {
-  const e = f();
-  return s.existsSync(e) ? s.readdirSync(e, { withFileTypes: !0 }).filter((n) => n.isFile() && n.name.endsWith(".json") && !n.name.startsWith(".")).map((n) => i.join(e, n.name)) : [];
+function listProfileFiles() {
+  const dir = profileDirectory();
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".json") && !entry.name.startsWith(".")).map((entry) => path.join(dir, entry.name));
 }
-function m(e, n = !1) {
-  return typeof e == "boolean" ? e : n;
+function boolValue(value, fallback = false) {
+  return typeof value === "boolean" ? value : fallback;
 }
-function _(e) {
-  const n = e && typeof e == "object" ? e : {}, t = n.notifications && typeof n.notifications == "object" ? n.notifications : {}, r = n.privacy && typeof n.privacy == "object" ? n.privacy : {}, o = typeof n.language == "string" && n.language ? n.language : "zh-CN", c = n.theme === "dark" || n.theme === "light" ? n.theme : "light";
+function normalizePreference(value) {
+  const raw = value && typeof value === "object" ? value : {};
+  const notifications = raw.notifications && typeof raw.notifications === "object" ? raw.notifications : {};
+  const privacy = raw.privacy && typeof raw.privacy === "object" ? raw.privacy : {};
+  const language = typeof raw.language === "string" && raw.language ? raw.language : "zh-CN";
+  const theme = raw.theme === "dark" || raw.theme === "light" ? raw.theme : "light";
   return {
-    language: o,
-    theme: c,
+    language,
+    theme,
     notifications: {
-      email: m(t.email),
-      push: m(t.push),
-      sms: m(t.sms)
+      email: boolValue(notifications.email),
+      push: boolValue(notifications.push),
+      sms: boolValue(notifications.sms)
     },
     privacy: {
-      profile_public: m(r.profile_public),
-      show_email: m(r.show_email)
+      profile_public: boolValue(privacy.profile_public),
+      show_email: boolValue(privacy.show_email)
     }
   };
 }
-function p(e) {
+function readProfile(file) {
   try {
-    const n = JSON.parse(s.readFileSync(e, "utf8"));
-    return !n || typeof n.name != "string" || typeof n.email != "string" || typeof n.password != "string" ? null : {
-      name: n.name,
-      email: n.email,
-      role: typeof n.role == "string" && n.role ? n.role : "user",
-      password: n.password,
-      preference: n.preference
+    const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!raw || typeof raw.name !== "string" || typeof raw.email !== "string" || typeof raw.password !== "string") {
+      return null;
+    }
+    return {
+      name: raw.name,
+      email: raw.email,
+      role: typeof raw.role === "string" && raw.role ? raw.role : "user",
+      password: raw.password,
+      preference: raw.preference
     };
   } catch {
     return null;
   }
 }
-function F(e, n) {
+function publicUser(file, profile) {
   return {
-    id: i.basename(e, ".json"),
-    name: n.name,
-    nickname: n.name,
-    email: n.email,
-    role: n.role
+    id: path.basename(file, ".json"),
+    name: profile.name,
+    nickname: profile.name,
+    email: profile.email,
+    role: profile.role
   };
 }
-function B(e, n) {
+function verifyPassword(password, stored) {
   try {
-    if (!n.startsWith("scrypt$")) return e === n;
-    const t = n.split("$");
-    if (t.length !== 3) return !1;
-    const r = t[1], o = Buffer.from(t[2], "hex"), c = d.scryptSync(e, r, o.length);
-    return c.length === o.length && d.timingSafeEqual(c, o);
+    if (!stored.startsWith("scrypt$")) return password === stored;
+    const parts = stored.split("$");
+    if (parts.length !== 3) return false;
+    const salt = parts[1];
+    const expected = Buffer.from(parts[2], "hex");
+    const actual = crypto.scryptSync(password, salt, expected.length);
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
   } catch {
-    return !1;
+    return false;
   }
 }
-function J(e) {
-  const n = e.trim().toLowerCase();
-  if (!n) return null;
-  for (const t of k()) {
-    const r = p(t);
-    if (!r) continue;
-    const o = i.basename(t, ".json").toLowerCase();
-    if (r.email.toLowerCase() === n || r.name.toLowerCase() === n || o === n)
-      return { file: t, profile: r };
+function findByIdentifier(identifier) {
+  const key = identifier.trim().toLowerCase();
+  if (!key) return null;
+  for (const file of listProfileFiles()) {
+    const profile = readProfile(file);
+    if (!profile) continue;
+    const id = path.basename(file, ".json").toLowerCase();
+    if (profile.email.toLowerCase() === key || profile.name.toLowerCase() === key || id === key) {
+      return { file, profile };
+    }
   }
   return null;
 }
-function q(e) {
-  const n = (e == null ? void 0 : e.identifier) || (e == null ? void 0 : e.email) || "", t = J(n);
-  if (!t) return { ok: !1, code: "USER_NOT_FOUND" };
-  if (!B((e == null ? void 0 : e.password) || "", t.profile.password))
-    return { ok: !1, code: "INVALID_PASSWORD" };
-  const r = F(t.file, t.profile), o = `local-${d.randomUUID()}`;
-  return A({ token: o, userId: r.id, role: r.role }), {
-    ok: !0,
-    token: o,
-    user: r,
-    preference: _(t.profile.preference)
+function loginWithProfile(payload) {
+  const identifier = (payload == null ? void 0 : payload.identifier) || (payload == null ? void 0 : payload.email) || "";
+  const found = findByIdentifier(identifier);
+  if (!found) return { ok: false, code: "USER_NOT_FOUND" };
+  if (!verifyPassword((payload == null ? void 0 : payload.password) || "", found.profile.password)) {
+    return { ok: false, code: "INVALID_PASSWORD" };
+  }
+  const user = publicUser(found.file, found.profile);
+  const token = `local-${crypto.randomUUID()}`;
+  writeSession({ token, userId: user.id, role: user.role });
+  return {
+    ok: true,
+    token,
+    user,
+    preference: normalizePreference(found.profile.preference)
   };
 }
-function z(e) {
-  const n = (e == null ? void 0 : e.token) || "", t = (e == null ? void 0 : e.id) || "";
-  if (!n || !w.test(t)) return { ok: !1, code: "INVALID_SESSION" };
-  const r = P();
-  if (!r || r.token !== n || r.userId !== t)
-    return S(), { ok: !1, code: "INVALID_SESSION" };
-  const o = i.join(f(), `${t}.json`), c = p(o);
-  if (!c)
-    return S(), { ok: !1, code: "USER_NOT_FOUND" };
-  const l = F(o, c);
-  return r.role = l.role, A(r), { ok: !0, role: l.role, user: l };
+function restoreProfileSession(payload) {
+  const token = (payload == null ? void 0 : payload.token) || "";
+  const id = (payload == null ? void 0 : payload.id) || "";
+  if (!token || !SAFE_FILE_ID.test(id)) return { ok: false, code: "INVALID_SESSION" };
+  const session = loadSession();
+  if (!session || session.token !== token || session.userId !== id) {
+    clearSession();
+    return { ok: false, code: "INVALID_SESSION" };
+  }
+  const file = path.join(profileDirectory(), `${id}.json`);
+  const profile = readProfile(file);
+  if (!profile) {
+    clearSession();
+    return { ok: false, code: "USER_NOT_FOUND" };
+  }
+  const user = publicUser(file, profile);
+  session.role = user.role;
+  writeSession(session);
+  return { ok: true, role: user.role, user };
 }
-function H() {
-  return S(), { ok: !0 };
+function logoutProfile() {
+  clearSession();
+  return { ok: true };
 }
-function R(e) {
-  const n = typeof e.token == "string" ? e.token : "", t = typeof e.id == "string" && w.test(e.id) ? e.id : "", r = P();
-  if (!n || !t || !r || r.token !== n || r.userId !== t)
+function requireAdmin(payload) {
+  const token = typeof payload.token === "string" ? payload.token : "";
+  const id = typeof payload.id === "string" && SAFE_FILE_ID.test(payload.id) ? payload.id : "";
+  const session = loadSession();
+  if (!token || !id || !session || session.token !== token || session.userId !== id) {
     return "INVALID_SESSION";
-  const o = p(i.join(f(), `${t}.json`));
-  return o ? o.role !== "admin" ? "FORBIDDEN" : null : "INVALID_SESSION";
+  }
+  const profile = readProfile(path.join(profileDirectory(), `${id}.json`));
+  if (!profile) return "INVALID_SESSION";
+  if (profile.role !== "admin") return "FORBIDDEN";
+  return null;
 }
-function M(e) {
-  const n = R(e);
-  if (n) return { ok: !1, code: n };
-  const t = [];
-  for (const r of k()) {
-    const o = p(r);
-    o && t.push({
-      id: i.basename(r, ".json"),
-      name: o.name,
-      email: o.email,
-      role: o.role
+function listProfiles(payload) {
+  const denied = requireAdmin(payload);
+  if (denied) return { ok: false, code: denied };
+  const users = [];
+  for (const file of listProfileFiles()) {
+    const profile = readProfile(file);
+    if (!profile) continue;
+    users.push({
+      id: path.basename(file, ".json"),
+      name: profile.name,
+      email: profile.email,
+      role: profile.role
     });
   }
-  return { ok: !0, users: t };
+  return { ok: true, users };
 }
-function K(e) {
-  const n = R(e);
-  if (n) return { ok: !1, code: n };
-  const t = typeof e.userId == "string" ? e.userId.trim() : "", r = typeof e.name == "string" ? e.name.trim() : "", o = typeof e.email == "string" ? e.email.trim() : "", c = typeof e.password == "string" ? e.password : "", l = e.role === "admin" ? "admin" : "user";
-  if (!t || !r || !o || !c) return { ok: !1, code: "INVALID_INPUT" };
-  if (!w.test(t) || t.startsWith(".")) return { ok: !1, code: "ID_INVALID" };
-  if (c.length < 8) return { ok: !1, code: "WEAK_PASSWORD" };
-  for (const L of k()) {
-    const g = p(L);
-    if (g && (i.basename(L, ".json").toLowerCase() === t.toLowerCase() || g.name.toLowerCase() === r.toLowerCase() || g.email.toLowerCase() === o.toLowerCase()))
-      return { ok: !1, code: "DUPLICATE" };
+function createProfile(payload) {
+  const denied = requireAdmin(payload);
+  if (denied) return { ok: false, code: denied };
+  const id = typeof payload.userId === "string" ? payload.userId.trim() : "";
+  const name = typeof payload.name === "string" ? payload.name.trim() : "";
+  const email = typeof payload.email === "string" ? payload.email.trim() : "";
+  const password = typeof payload.password === "string" ? payload.password : "";
+  const role = payload.role === "admin" ? "admin" : "user";
+  if (!id || !name || !email || !password) return { ok: false, code: "INVALID_INPUT" };
+  if (!SAFE_FILE_ID.test(id) || id.startsWith(".")) return { ok: false, code: "ID_INVALID" };
+  if (password.length < 8) return { ok: false, code: "WEAK_PASSWORD" };
+  for (const existing of listProfileFiles()) {
+    const profile = readProfile(existing);
+    if (!profile) continue;
+    if (path.basename(existing, ".json").toLowerCase() === id.toLowerCase() || profile.name.toLowerCase() === name.toLowerCase() || profile.email.toLowerCase() === email.toLowerCase()) {
+      return { ok: false, code: "DUPLICATE" };
+    }
   }
-  const O = f(), U = i.join(O, `${t}.json`), W = {
-    name: r,
-    email: o,
-    role: l,
-    password: v(c),
-    preference: _(void 0)
+  const dir = profileDirectory();
+  const file = path.join(dir, `${id}.json`);
+  const next = {
+    name,
+    email,
+    role,
+    password: hashPassword(password),
+    preference: normalizePreference(void 0)
   };
   try {
-    s.mkdirSync(O, { recursive: !0 }), s.writeFileSync(U, `${JSON.stringify(W, null, 2)}
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}
 `, { encoding: "utf8", flag: "wx" });
   } catch {
-    return { ok: !1, code: "WRITE_FAILED" };
+    return { ok: false, code: "WRITE_FAILED" };
   }
-  return { ok: !0, user: { id: t, name: r, email: o, role: l } };
+  return { ok: true, user: { id, name, email, role } };
 }
-function Z() {
-  x(), a.handle("profile:login", async (e, n) => q(n)), a.handle(
+function registerUserProfileIpc() {
+  ensureBuiltInRoot();
+  ipcMain.handle("profile:login", async (_event, payload) => loginWithProfile(payload));
+  ipcMain.handle(
     "profile:restore-session",
-    async (e, n) => z(n)
-  ), a.handle("profile:logout", async () => H()), a.handle(
+    async (_event, payload) => restoreProfileSession(payload)
+  );
+  ipcMain.handle("profile:logout", async () => logoutProfile());
+  ipcMain.handle(
     "profile:list",
-    async (e, n) => M(n)
-  ), a.handle(
+    async (_event, payload) => listProfiles(payload)
+  );
+  ipcMain.handle(
     "profile:create",
-    async (e, n) => K(n)
+    async (_event, payload) => createProfile(payload)
   );
 }
-const y = i.dirname(C(import.meta.url));
-function E() {
-  const e = new N({
+const mainDir = path.dirname(fileURLToPath(import.meta.url));
+function createWindow() {
+  const win = new BrowserWindow({
     width: 1200,
     height: 780,
     minWidth: 900,
     minHeight: 620,
     title: "OpenEDU V2",
     webPreferences: {
-      nodeIntegration: !1,
-      contextIsolation: !0,
-      preload: i.join(y, "preload.mjs")
+      nodeIntegration: false,
+      contextIsolation: true,
+      preload: path.join(mainDir, "preload.mjs")
     }
   });
-  e.webContents.setWindowOpenHandler(({ url: t }) => (/^https?:\/\//i.test(t) && b.openExternal(t), { action: "deny" }));
-  const n = process.env.VITE_DEV_SERVER_URL;
-  n ? e.loadURL(n) : e.loadFile(i.join(y, "../dist/index.html"));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    void win.loadURL(devUrl);
+  } else {
+    void win.loadFile(path.join(mainDir, "../dist/index.html"));
+  }
 }
-h.whenReady().then(() => {
-  Z(), E(), h.on("activate", () => {
-    N.getAllWindows().length === 0 && E();
+void app.whenReady().then(() => {
+  registerUserProfileIpc();
+  createWindow();
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
-h.on("window-all-closed", () => {
-  process.platform !== "darwin" && h.quit();
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
 });

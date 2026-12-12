@@ -172,6 +172,7 @@ export function MarketplacePage({
           <Text strong style={{ color: text, fontSize: 15 }}>
             {plugin.name}
           </Text>
+          <Tag>v{plugin.version}</Tag>
           {plugin.installed && <Tag color="success">{t('marketplace.filterInstalled')}</Tag>}
           {plugin.installed && (
             <Tag color={plugin.enabled ? 'blue' : 'warning'}>

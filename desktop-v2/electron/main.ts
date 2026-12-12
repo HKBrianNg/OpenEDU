@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerUserProfileIpc } from './userProfiles';
@@ -17,6 +17,12 @@ function createWindow(): void {
       contextIsolation: true,
       preload: path.join(mainDir, 'preload.mjs'),
     },
+  });
+
+  // 安装包等外部链接一律交给系统浏览器（OneDrive 分享页需要浏览器下载/登入）。
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;

@@ -48,6 +48,10 @@ interface HomeInfoPageProps {
   connecting: boolean;
   onConnect: () => void;
   onPluginAction: (id: string, action: PluginAction) => void;
+  onPluginActionMany: (
+    ids: string[],
+    onProgress: (done: number, total: number) => void,
+  ) => Promise<void>;
 }
 
 /** setup.size 是 byte 为单位的 number；安装包尚未产出时可不填。 */
@@ -159,7 +163,13 @@ function HistoryTab() {
   );
 }
 
-function StoreTab({ plugins, connecting, onConnect, onPluginAction }: HomeInfoPageProps) {
+function StoreTab({
+  plugins,
+  connecting,
+  onConnect,
+  onPluginAction,
+  onPluginActionMany,
+}: HomeInfoPageProps) {
   const { t } = useLocale();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const pluginStates = plugins?.pluginStates ?? [];
@@ -194,6 +204,7 @@ function StoreTab({ plugins, connecting, onConnect, onPluginAction }: HomeInfoPa
         selectedId={selectedId}
         onNavigate={handleNavigate}
         onInstall={(id) => onPluginAction(id, 'install')}
+        onInstallMany={onPluginActionMany}
         onUninstall={(id) => onPluginAction(id, 'uninstall')}
         onEnable={(id) => onPluginAction(id, 'enable')}
         onDisable={(id) => onPluginAction(id, 'disable')}

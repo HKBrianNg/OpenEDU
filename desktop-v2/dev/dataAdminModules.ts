@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import os from 'node:os';
 import type { AdminDataNamespace } from '../../desktop-v2-plugin/shared/pluginTypes';
+import { getGequhaiDetail, searchGequhai } from '../electron/gequhai';
 
 export interface ModuleRequestContext {
   contentRoot: string;
@@ -357,88 +358,36 @@ function songRelPath(course: SongCourse, rel: unknown): string | null {
   return value ? relOf(course.dir, inside(course.dir, value)) : null;
 }
 
-function stripTags(value: string): string {
-  return value
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .trim();
-}
-
-function pickVar(html: string, name: string): string {
-  const match = new RegExp(`window\\.${name}\\s*=\\s*(?:'([^']*)'|"([^"]*)"|(\\d+))`).exec(html);
-  return match ? match[1] ?? match[2] ?? match[3] ?? '' : '';
-}
-
-function parseSongTable(html: string): Dict[] {
-  const results: Dict[] = [];
-  const seen = new Set<string>();
-  for (const block of html.split(/<tr[^>]*>/i)) {
-    const link = /<a\s+href="\/play\/(\d+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
-    if (!link) continue;
-    const id = link[1];
-    if (seen.has(id)) continue;
-    const title = stripTags(link[2]);
-    if (!title) continue;
-    seen.add(id);
-    const after = block.slice(block.indexOf(link[0]) + link[0].length);
-    const td = /<td[^>]*>([\s\S]*?)<\/td>/i.exec(after);
-    results.push({ id, name: title, title, artist: td ? stripTags(td[1]) : '' });
+/** 在线导入的音频直链只接受酷我 CDN，避免把任意 URL 当成本地下载源 */
+function audioDownloadUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('invalidAudioUrl');
   }
-  return results;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('invalidAudioUrl');
+  const host = url.hostname.toLowerCase();
+  const privateHost =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (privateHost || !(host === 'kuwo.cn' || host.endsWith('.kuwo.cn'))) {
+    throw new Error('invalidAudioUrl');
+  }
+  return url.toString();
 }
 
-function extractLrc(html: string): string {
-  const match = /<div[^>]*id="content-lrc2"[^>]*>([\s\S]*?)<\/div>/i.exec(html);
-  if (!match) return '';
-  return stripTags(match[1].replace(/<br\s*\/?>/gi, '\n'))
-    .split('\n')
-    .map((line) => line.replace(/\s+$/, ''))
-    .filter(Boolean)
-    .join('\n');
-}
-
-async function fetchGequhaiPage(
-  url: string,
-  ctx: ModuleRequestContext,
-): Promise<{ html: string; cookie: string }> {
-  allowedUrl(url, ['www.gequhai.com', 'gequhai.com']);
-  const headers: Record<string, string> = {
-    'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',
-    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-  };
-  const cookiesOf = (response: Response): string => {
-    const values: string[] = [];
-    response.headers.forEach((value, key) => {
-      if (key.toLowerCase() === 'set-cookie') values.push(value.split(';')[0] ?? '');
-    });
-    return values.filter(Boolean).join('; ');
-  };
-  const first = await ctx.fetchWithTimeout(url, { headers }, HTTP_TIMEOUT);
-  const firstCookie = cookiesOf(first);
-  await first.text().catch(() => '');
-  const second = await ctx.fetchWithTimeout(
-    url,
-    {
-      headers: {
-        ...headers,
-        ...(firstCookie ? { Cookie: firstCookie } : {}),
-        Referer: 'https://www.gequhai.com/',
-      },
-    },
-    HTTP_TIMEOUT,
-  );
-  if (!second.ok) throw new Error(`gequhai HTTP ${second.status}`);
-  return {
-    html: await second.text(),
-    cookie: [firstCookie, cookiesOf(second)].filter(Boolean).join('; '),
-  };
+function sniffAudioExt(buf: Buffer): string | null {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) return '.mp3';
+  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return '.mp3';
+  if (buf[0] === 0x66 && buf[1] === 0x4c && buf[2] === 0x61 && buf[3] === 0x43) return '.flac';
+  if (buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70) return '.m4a';
+  if (buf[0] === 0x4f && buf[1] === 0x67 && buf[2] === 0x67 && buf[3] === 0x53) return '.ogg';
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return '.wav';
+  return null;
 }
 
 async function handleSongs(
@@ -491,9 +440,7 @@ async function handleSongs(
         }));
       }
       if (source !== 'gequhai') throw new Error('invalidSource');
-      const url = `https://www.gequhai.com/search?s=${encodeURIComponent(query)}`;
-      const { html } = await fetchGequhaiPage(url, ctx);
-      return parseSongTable(html);
+      return searchGequhai(query);
     }
 
     case 'detail': {
@@ -515,49 +462,7 @@ async function handleSongs(
         };
       }
       if (source !== 'gequhai') throw new Error('invalidSource');
-      if (!/^\d+$/.test(id)) throw new Error('invalidSongId');
-      const { html, cookie } = await fetchGequhaiPage(
-        `https://www.gequhai.com/play/${id}`,
-        ctx,
-      );
-      let audioUrl = '';
-      const playId = pickVar(html, 'play_id');
-      if (playId) {
-        const response = await ctx.fetchWithTimeout(
-          'https://www.gequhai.com/api/music',
-          {
-            method: 'POST',
-            headers: {
-              'User-Agent': 'Mozilla/5.0',
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-              'X-Requested-With': 'http',
-              ...(cookie ? { Cookie: cookie } : {}),
-              Referer: `https://www.gequhai.com/play/${id}`,
-              Origin: 'https://www.gequhai.com',
-            },
-            body: new URLSearchParams({ id: playId, type: pickVar(html, 'mp3_type') || '0' }).toString(),
-          },
-          HTTP_TIMEOUT,
-        );
-        if (response.ok) {
-          const payload = (await response.json().catch(() => ({}))) as Dict;
-          const data = obj(payload.data);
-          audioUrl = String(
-            data.url ?? payload.url ?? data.src ?? payload.src ?? '',
-          );
-        }
-      }
-      return {
-        id,
-        name: pickVar(html, 'mp3_title'),
-        title: pickVar(html, 'mp3_title'),
-        artist: pickVar(html, 'mp3_author'),
-        cover: pickVar(html, 'mp3_cover'),
-        audioUrl,
-        lyrics: extractLrc(html),
-        duration: Number(pickVar(html, 'mp3_duration') || 0) || 0,
-        lyricsSource: extractLrc(html) ? 'gequhai' : '',
-      };
+      return getGequhaiDetail(id);
     }
 
     case 'import': {
@@ -581,12 +486,33 @@ async function handleSongs(
       let audioName = '';
       let lyricName = '';
       const audioInput = obj(params.audio);
+      const remoteAudio = typeof params.audioUrl === 'string' ? params.audioUrl.trim() : '';
       if (audioInput.dataUrl !== undefined) {
         const decoded = decodeDataUrl(audioInput.dataUrl, MAX_UPLOAD);
         audioName = safeName(audioInput.name, `${slugify(name) || 'song'}.mp3`);
         const file = inside(course.dir, `audio/${audioName}`);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, decoded.buffer);
+      } else if (remoteAudio) {
+        // 在线预览拿到的酷我 CDN 直链：主进程下载后落盘，data.json 才有真实音频文件。
+        // 带 gequhai 的 Referer/Origin 会被 CDN 403，裸请求即可。
+        const response = await ctx.fetchWithTimeout(
+          audioDownloadUrl(remoteAudio),
+          { headers: { 'User-Agent': 'Mozilla/5.0' } },
+          HTTP_TIMEOUT,
+        );
+        if (!response.ok) throw new Error(`audioDownloadFailed ${response.status}`);
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (!buffer.length || buffer.length > MAX_UPLOAD) throw new Error('audioTooLarge');
+        const stem = safeName(name, 'song');
+        const ext = sniffAudioExt(buffer) || '.mp3';
+        audioName = `${stem}${ext}`;
+        if (existsSync(inside(course.dir, `audio/${audioName}`))) {
+          audioName = `${stem}-${safeName(str(item, ['id']), 'copy')}${ext}`;
+        }
+        const file = inside(course.dir, `audio/${audioName}`);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, buffer);
       }
       const lyricInput = obj(params.lyric);
       if (lyricInput.dataUrl !== undefined) {

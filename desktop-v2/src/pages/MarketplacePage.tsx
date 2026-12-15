@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Input, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Checkbox, Input, Select, Space, Tag, Typography } from 'antd';
 import { DownloadOutlined, SearchOutlined, StarFilled } from '@ant-design/icons';
 import { isAdminEntitlement, isAdminSession } from '../adminAccess';
 import type { PluginDescriptor } from '../pluginLoader';
@@ -14,6 +14,10 @@ interface MarketplacePageProps {
   selectedId: string | null;
   onNavigate: (route: string) => void;
   onInstall: (id: string) => void;
+  onInstallMany: (
+    ids: string[],
+    onProgress: (done: number, total: number) => void,
+  ) => Promise<void>;
   onUninstall: (id: string) => void;
   onEnable: (id: string) => void;
   onDisable: (id: string) => void;
@@ -58,6 +62,7 @@ export function MarketplacePage({
   selectedId,
   onNavigate,
   onInstall,
+  onInstallMany,
   onUninstall,
   onEnable,
   onDisable,
@@ -72,6 +77,8 @@ export function MarketplacePage({
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [moduleFilter, setModuleFilter] = useState('all');
+  const [selection, setSelection] = useState<string[]>([]);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
 
   const headerBg = isDark ? '#181c22' : '#f3f7fb';
   const border = isDark ? '#303640' : '#e5e7eb';
@@ -105,6 +112,36 @@ export function MarketplacePage({
       );
     });
   }, [accessiblePlugins, moduleFilter, query, statusFilter]);
+
+  const installing = batchProgress !== null;
+  const installableIds = useMemo(
+    () => visiblePlugins.filter((plugin) => !plugin.installed).map((plugin) => plugin.id),
+    [visiblePlugins],
+  );
+  const installableIdSet = useMemo(() => new Set(installableIds), [installableIds]);
+  const selectedIds = useMemo(
+    () => selection.filter((id) => installableIdSet.has(id)),
+    [installableIdSet, selection],
+  );
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allSelected = installableIds.length > 0 && selectedIds.length === installableIds.length;
+
+  const toggleSelected = (id: string) => {
+    setSelection((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  };
+
+  const installSelected = async () => {
+    if (installing || selectedIds.length === 0) return;
+    const ids = [...selectedIds];
+    setBatchProgress({ done: 0, total: ids.length });
+    try {
+      await onInstallMany(ids, (done, total) => setBatchProgress({ done, total }));
+    } finally {
+      setBatchProgress(null);
+    }
+  };
 
   const pluginActions = (plugin: PluginDescriptor) => {
     if (plugin.installed) {
@@ -151,6 +188,20 @@ export function MarketplacePage({
         event.currentTarget.style.background = 'transparent';
       }}
     >
+      <span
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+        style={{ display: 'flex', flexShrink: 0, width: 16, justifyContent: 'center' }}
+      >
+        {!plugin.installed && (
+          <Checkbox
+            checked={selectedIdSet.has(plugin.id)}
+            disabled={installing}
+            onChange={() => toggleSelected(plugin.id)}
+            aria-label={`${t('marketplace.selectPlugin')}: ${plugin.name}`}
+          />
+        )}
+      </span>
       <div
         style={{
           width: 52,
@@ -432,6 +483,53 @@ export function MarketplacePage({
               })),
             ]}
           />
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          marginBottom: 14,
+          padding: '8px 12px',
+          flexWrap: 'wrap',
+          background: headerBg,
+          border: `1px solid ${border}`,
+          borderRadius: 8,
+        }}
+      >
+        <Checkbox
+          checked={allSelected}
+          indeterminate={selectedIds.length > 0 && !allSelected}
+          disabled={installing || installableIds.length === 0}
+          onChange={(event) => setSelection(event.target.checked ? installableIds : [])}
+        >
+          {t('marketplace.selectAll')}
+        </Checkbox>
+        <Text style={{ color: muted, fontSize: 12 }}>
+          {installing && batchProgress
+            ? `${t('marketplace.batchProgress')}: ${batchProgress.done}/${batchProgress.total}`
+            : `${t('marketplace.selectedCount')}: ${selectedIds.length} / ${installableIds.length}`}
+        </Text>
+        <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+          <Button
+            size="small"
+            disabled={installing || selectedIds.length === 0}
+            onClick={() => setSelection([])}
+          >
+            {t('marketplace.clearSelection')}
+          </Button>
+          <Button
+            type="primary"
+            size="small"
+            icon={<DownloadOutlined />}
+            loading={installing}
+            disabled={selectedIds.length === 0}
+            onClick={() => void installSelected()}
+          >
+            {t('marketplace.installSelected')}
+          </Button>
         </div>
       </div>
 

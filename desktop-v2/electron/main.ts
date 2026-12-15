@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerUserProfileIpc } from './userProfiles';
+import { registerDataAdminIpc } from './dataAdminIpc';
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,7 @@ function createWindow(): void {
 
 void app.whenReady().then(() => {
   registerUserProfileIpc();
+  registerDataAdminIpc();
   createWindow();
 
   app.on('activate', () => {

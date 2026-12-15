@@ -3,6 +3,7 @@ import {
   Alert,
   App as AntdApp,
   Button,
+  Checkbox,
   ConfigProvider,
   Dropdown,
   Input,
@@ -71,6 +72,10 @@ interface SidebarProps {
   t: (key: string) => string;
   onNavigate: (route: string) => void;
   onPluginAction: (id: string, action: PluginAction) => void;
+  onPluginActionMany: (
+    ids: string[],
+    onProgress: (done: number, total: number) => void,
+  ) => Promise<void>;
   onConnect: () => void;
 }
 
@@ -83,11 +88,16 @@ function Sidebar({
   t,
   onNavigate,
   onPluginAction,
+  onPluginActionMany,
   onConnect,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
+  const [selection, setSelection] = useState<string[]>([]);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   const [siderWidth, setSiderWidth] = useState(280);
   const [resizing, setResizing] = useState(false);
   const dragStart = useRef<{ x: number; width: number } | null>(null);
@@ -140,6 +150,36 @@ function Sidebar({
       )
       .sort((a, b) => b.downloads - a.downloads || a.name.localeCompare(b.name));
   }, [isAdmin, moduleFilter, plugins, query, visibleSlots]);
+
+  const installing = batchProgress !== null;
+  const installableIds = useMemo(
+    () => visiblePlugins.filter((plugin) => !plugin.installed).map((plugin) => plugin.id),
+    [visiblePlugins],
+  );
+  const installableIdSet = useMemo(() => new Set(installableIds), [installableIds]);
+  const selectedIds = useMemo(
+    () => selection.filter((id) => installableIdSet.has(id)),
+    [installableIdSet, selection],
+  );
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allSelected = installableIds.length > 0 && selectedIds.length === installableIds.length;
+
+  const toggleSelected = (id: string) => {
+    setSelection((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  };
+
+  const installSelected = async () => {
+    if (installing || selectedIds.length === 0) return;
+    const ids = [...selectedIds];
+    setBatchProgress({ done: 0, total: ids.length });
+    try {
+      await onPluginActionMany(ids, (done, total) => setBatchProgress({ done, total }));
+    } finally {
+      setBatchProgress(null);
+    }
+  };
 
   const runAction = (plugin: PluginDescriptor, action: PluginAction) => {
     onPluginAction(plugin.id, action);
@@ -254,6 +294,37 @@ function Sidebar({
                 />
               </div>
             </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '0 12px 10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <Checkbox
+                checked={allSelected}
+                indeterminate={selectedIds.length > 0 && !allSelected}
+                disabled={installing || installableIds.length === 0}
+                onChange={(event) => setSelection(event.target.checked ? installableIds : [])}
+              >
+                <span style={{ fontSize: 12 }}>{t('marketplace.selectAll')}</span>
+              </Checkbox>
+              <Button
+                size="small"
+                type="primary"
+                icon={<DownloadOutlined />}
+                loading={installing}
+                disabled={selectedIds.length === 0}
+                onClick={() => void installSelected()}
+                style={{ marginLeft: 'auto', fontSize: 11, paddingInline: 8 }}
+              >
+                {installing && batchProgress
+                  ? `${batchProgress.done}/${batchProgress.total}`
+                  : `${t('marketplace.installSelected')} (${selectedIds.length})`}
+              </Button>
+            </div>
           </>
         )}
         {collapsed && (
@@ -354,6 +425,20 @@ function Sidebar({
                   event.currentTarget.style.background = 'transparent';
                 }}
               >
+                <span
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  style={{ display: 'flex', flexShrink: 0, width: 16, alignItems: 'center' }}
+                >
+                  {!plugin.installed && (
+                    <Checkbox
+                      checked={selectedIdSet.has(plugin.id)}
+                      disabled={installing}
+                      onChange={() => toggleSelected(plugin.id)}
+                      aria-label={`${t('marketplace.selectPlugin')}: ${plugin.name}`}
+                    />
+                  )}
+                </span>
                 <div
                   style={{
                     width: 36,
@@ -633,6 +718,16 @@ function Shell() {
     }
   };
 
+  const handlePluginActionMany = async (
+    ids: string[],
+    onProgress: (done: number, total: number) => void,
+  ) => {
+    for (let index = 0; index < ids.length; index += 1) {
+      await handlePluginAction(ids[index], 'install');
+      onProgress(index + 1, ids.length);
+    }
+  };
+
   const renderNavigationPage = () => {
     if (deniedAdminRoute) {
       return <HomePage onNavigate={navigate} />;
@@ -644,6 +739,7 @@ function Shell() {
           connecting={connecting}
           onConnect={() => void connectMarketplace()}
           onPluginAction={(id, action) => void handlePluginAction(id, action)}
+          onPluginActionMany={handlePluginActionMany}
         />
       );
     }
@@ -654,6 +750,7 @@ function Shell() {
           selectedId={marketplaceMatch[1] ?? null}
           onNavigate={navigate}
           onInstall={(id) => void handlePluginAction(id, 'install')}
+          onInstallMany={handlePluginActionMany}
           onUninstall={(id) => void handlePluginAction(id, 'uninstall')}
           onEnable={(id) => void handlePluginAction(id, 'enable')}
           onDisable={(id) => void handlePluginAction(id, 'disable')}
@@ -687,6 +784,7 @@ function Shell() {
           t={t}
           onNavigate={navigate}
           onPluginAction={(id, action) => void handlePluginAction(id, action)}
+          onPluginActionMany={handlePluginActionMany}
           onConnect={() => void connectMarketplace()}
         />
         <Content

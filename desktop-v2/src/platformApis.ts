@@ -201,11 +201,29 @@ async function requestDataAdmin<T>(path: string): Promise<T> {
   return payload.data;
 }
 
+/** 桌面端把 /data-admin/module 交给主进程本地处理；纯浏览器 dev 才回落到 HTTP */
+function adminModuleViaIpc(
+  namespace: AdminDataNamespace,
+  action: string,
+  params: Record<string, unknown>,
+): Promise<unknown> | null {
+  const ipc = (
+    window as unknown as {
+      ipcRenderer?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    }
+  ).ipcRenderer;
+  if (!ipc?.invoke) return null;
+  return ipc.invoke('data-admin:module', { namespace, action, params });
+}
+
 async function requestDataAdminModule<T>(
   namespace: AdminDataNamespace,
   action: string,
   params: Record<string, unknown> = {},
 ): Promise<T> {
+  const local = adminModuleViaIpc(namespace, action, params);
+  if (local) return local as Promise<T>;
+
   let response: Response;
   try {
     response = await fetch('/data-admin/module', {

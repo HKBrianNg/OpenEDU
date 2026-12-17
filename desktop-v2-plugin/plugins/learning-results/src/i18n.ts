@@ -24,8 +24,8 @@ const messages: PluginMessages = {
     'learningresults.courseEnglishWord': '英文单词',
     'learningresults.courseBasicEnglish300': '基础300句',
     'learningresults.courseEnglishShorts': '英文短句',
-    'english.menu.results.title': '学习成果',
-    'english.menu.results.desc': '查看已掌握的词句与学习进度',
+    'dashboard.menu.results.title': '学习成果',
+    'dashboard.menu.results.desc': '查看已掌握的词句与学习进度',
   },
   'zh-TW': {
     'learningresults.title': '學習成果',
@@ -43,8 +43,8 @@ const messages: PluginMessages = {
     'learningresults.courseEnglishWord': '英文單字',
     'learningresults.courseBasicEnglish300': '基礎300句',
     'learningresults.courseEnglishShorts': '英文短句',
-    'english.menu.results.title': '學習成果',
-    'english.menu.results.desc': '查看已掌握的詞句與學習進度',
+    'dashboard.menu.results.title': '學習成果',
+    'dashboard.menu.results.desc': '查看已掌握的詞句與學習進度',
   },
   en: {
     'learningresults.title': 'Learning Results',
@@ -62,8 +62,8 @@ const messages: PluginMessages = {
     'learningresults.courseEnglishWord': 'Word Bank',
     'learningresults.courseBasicEnglish300': '300 Basic Sentences',
     'learningresults.courseEnglishShorts': 'Short Phrases',
-    'english.menu.results.title': 'Learning Results',
-    'english.menu.results.desc': 'Review mastered words and learning progress',
+    'dashboard.menu.results.title': 'Learning Results',
+    'dashboard.menu.results.desc': 'Review mastered words and learning progress',
   },
 };
 

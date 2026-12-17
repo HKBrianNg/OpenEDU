@@ -17,6 +17,7 @@ import { DataAdminHome } from './pages/DataAdminHome';
 import { EnglishHome } from './pages/EnglishHome';
 import { GamesHome } from './pages/GamesHome';
 import { ModuleHome } from './pages/ModuleHome';
+import { DashboardHome } from './pages/DashboardHome';
 import { MusicHome } from './pages/MusicHome';
 import { ScienceHome } from './pages/ScienceHome';
 import { SportsHome } from './pages/SportsHome';
@@ -25,6 +26,7 @@ import {
   booksApi,
   chineseApi,
   contentApi,
+  dashboardApi,
   dataAdminApi,
   englishApi,
   gamesApi,
@@ -241,6 +243,9 @@ function writeCachedRegistry(registry: RemoteRegistry): void {
 async function fetchRegistry(): Promise<RemoteRegistry> {
   const response = await fetch(registryDocumentUrl(), {
     headers: { Accept: 'application/json' },
+    // raw.githubusercontent.com 有短时 HTTP 缓存；刷新商店必须拿到最新清单，
+    // 否则刚 push 的新插件在缓存期内仍然看不到。
+    cache: 'no-store',
   });
   if (!response.ok) throw new Error(`Plugin registry failed: ${response.status}`);
 
@@ -471,6 +476,7 @@ export async function loadPlugins(
   const menuMap = new Map<string, PluginMenuEntry>();
   const apiMap = new Map<string, unknown>();
   const platformApiMap = new Map<string, unknown>([
+    ['dashboard-core', dashboardApi],
     ['books-core', booksApi],
     ['games-core', gamesApi],
     ['sports-core', sportsApi],
@@ -492,25 +498,28 @@ export async function loadPlugins(
       path: slot.route,
       title,
       component:
-        slot.id === 'games'
-          ? GamesHome
-          : slot.id === 'sports'
-            ? SportsHome
-            : slot.id === 'science'
-              ? ScienceHome
-              : slot.id === 'music'
-                ? MusicHome
-                : slot.id === 'english'
-                  ? EnglishHome
-                  : slot.id === 'chinese'
-                    ? ChineseHome
-                    : slot.id === 'books'
-                      ? BooksHome
-                      : slot.id === 'data-admin'
-                        ? DataAdminHome
-                        : slot.id === 'web-admin'
-                          ? WebAdminHome
-                          : (props: PluginRouteProps) => createElement(ModuleHome, { slot, ...props }),
+        slot.id === 'dashboard'
+          ? DashboardHome
+          : slot.id === 'games'
+            ? GamesHome
+            : slot.id === 'sports'
+              ? SportsHome
+              : slot.id === 'science'
+                ? ScienceHome
+                : slot.id === 'music'
+                  ? MusicHome
+                  : slot.id === 'english'
+                    ? EnglishHome
+                    : slot.id === 'chinese'
+                      ? ChineseHome
+                      : slot.id === 'books'
+                        ? BooksHome
+                        : slot.id === 'data-admin'
+                          ? DataAdminHome
+                          : slot.id === 'web-admin'
+                            ? WebAdminHome
+                            : (props: PluginRouteProps) =>
+                                createElement(ModuleHome, { slot, ...props }),
     });
     menuMap.set(`core-${slot.id}`, {
       id: `core-${slot.id}`,

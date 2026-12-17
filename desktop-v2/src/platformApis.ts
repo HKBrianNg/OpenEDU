@@ -5,6 +5,8 @@ import type {
   ChineseApi,
   ChineseEntry,
   ContentApi,
+  DashboardApi,
+  DashboardEntry,
   DataAdminApi,
   DataAdminEntry,
   DataEntry,
@@ -28,6 +30,7 @@ import type {
   WordStatus,
 } from '../../desktop-v2-plugin/shared/pluginTypes';
 
+const dashboard: DashboardEntry[] = [];
 const games: GameEntry[] = [];
 const sports: SportEntry[] = [];
 const science: ScienceEntry[] = [];
@@ -37,6 +40,21 @@ const chinese: ChineseEntry[] = [];
 const books: BooksEntry[] = [];
 const dataAdminEntries: DataAdminEntry[] = [];
 const webAdminEntries: WebAdminEntry[] = [];
+
+function registerDashboard(entry: DashboardEntry): void {
+  const index = dashboard.findIndex((item) => item.id === entry.id);
+  if (index >= 0) dashboard[index] = entry;
+  else dashboard.push(entry);
+}
+
+function unregisterDashboard(id: string): void {
+  const index = dashboard.findIndex((item) => item.id === id);
+  if (index >= 0) dashboard.splice(index, 1);
+}
+
+function getDashboard(): DashboardEntry[] {
+  return [...dashboard];
+}
 
 function registerGame(game: GameEntry): void {
   const index = games.findIndex((item) => item.id === game.id);
@@ -173,6 +191,11 @@ function getDataEntries(): DataAdminEntry[] {
   return [...dataAdminEntries];
 }
 
+export const dashboardApi: DashboardApi = {
+  registerDashboard,
+  unregisterDashboard,
+  getDashboard,
+};
 export const gamesApi: GamesApi = { registerGame, unregisterGame, getGames };
 export const sportsApi: SportsApi = { registerSport, unregisterSport, getSports };
 export const scienceApi: ScienceApi = { registerScience, unregisterScience, getScience };

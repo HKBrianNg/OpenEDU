@@ -7,7 +7,7 @@
     "en": "Learning Results"
   },
   "version": "1.0.0",
-  "entitlement": "english",
+  "entitlement": "dashboard",
   "publisher": "OpenEDU Labs",
   "description": "汇总各课程已掌握的词句，按课程、章节与分组筛选查看。",
   "descriptionI18n": {
@@ -21,7 +21,7 @@
   "ratingCount": 12,
   "publishedAt": "2026-12-17",
   "lastUpdated": "2026-12-17",
-  "categories": ["english", "learning"],
+  "categories": ["dashboard", "learning"],
   "enabled": true,
   "entry": "src/index.tsx"
 }

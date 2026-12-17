@@ -38,6 +38,20 @@ export interface PluginModule {
   deactivate?: () => void;
 }
 
+export interface DashboardEntry {
+  id: string;
+  title: string;
+  route: string;
+  icon?: ReactNode;
+  description?: string;
+}
+
+export interface DashboardApi {
+  registerDashboard: (entry: DashboardEntry) => void;
+  unregisterDashboard: (id: string) => void;
+  getDashboard: () => DashboardEntry[];
+}
+
 export interface GameEntry {
   id: string;
   title: string;

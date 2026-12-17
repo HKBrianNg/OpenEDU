@@ -11,6 +11,15 @@ export interface PluginSlot {
 /** Platform core module slots. Routes and menus are always registered by desktop-v2. */
 export const PLUGIN_SLOTS: PluginSlot[] = [
   {
+    id: 'dashboard',
+    entitlement: 'dashboard',
+    icon: '📊',
+    gradient: 'linear-gradient(135deg,#ffadd2,#ffd591)',
+    titleKey: 'plugin.dashboard.title',
+    descKey: 'plugin.dashboard.desc',
+    route: '/dashboard',
+  },
+  {
     id: 'music',
     entitlement: 'music',
     icon: '🎵',

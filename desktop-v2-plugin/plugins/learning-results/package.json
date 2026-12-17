@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/learning-results",
+  "description": "Learning results / progress overview plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

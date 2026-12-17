@@ -1,0 +1,27 @@
+{
+  "id": "learning-results",
+  "name": "Learning Results",
+  "nameI18n": {
+    "zh-CN": "学习成果",
+    "zh-TW": "學習成果",
+    "en": "Learning Results"
+  },
+  "version": "1.0.0",
+  "entitlement": "english",
+  "publisher": "OpenEDU Labs",
+  "description": "汇总各课程已掌握的词句，按课程、章节与分组筛选查看。",
+  "descriptionI18n": {
+    "zh-CN": "汇总各课程已掌握的词句，按课程、章节与分组筛选查看。",
+    "zh-TW": "彙總各課程已掌握的詞句，按課程、章節與分組篩選檢視。",
+    "en": "Review mastered words and phrases across courses, filtered by course, chapter and group."
+  },
+  "icon": "🏆",
+  "downloads": 1800,
+  "rating": 4.7,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-17",
+  "lastUpdated": "2026-12-17",
+  "categories": ["english", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

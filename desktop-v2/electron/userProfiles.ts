@@ -3,9 +3,11 @@ import {
   createProfile,
   ensureBuiltInRoot,
   listProfiles,
+  loadProfileProgress,
   loginWithProfile,
   logoutProfile,
   restoreProfileSession,
+  saveProfileProgress,
 } from './profileStore';
 
 export function registerUserProfileIpc(): void {
@@ -25,5 +27,13 @@ export function registerUserProfileIpc(): void {
 
   ipcMain.handle('profile:create', async (_event, payload) =>
     createProfile(payload as Record<string, unknown>),
+  );
+
+  ipcMain.handle('profile:load-progress', async (_event, payload) =>
+    loadProfileProgress((payload ?? {}) as { id?: string }),
+  );
+
+  ipcMain.handle('profile:save-progress', async (_event, payload) =>
+    saveProfileProgress((payload ?? {}) as { id?: string; progress?: unknown }),
   );
 }

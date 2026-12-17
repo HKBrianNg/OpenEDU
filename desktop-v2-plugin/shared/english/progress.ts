@@ -1,60 +1,87 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ProgressApi, ProgressEntry, ProgressMap, WordStatus } from '../pluginTypes';
 
-export type WordStatus = 'pending' | 'learning' | 'mastered';
-
-export interface ProgressEntry {
-  status: WordStatus;
-  course: string;
-  chapter?: string;
-  zh?: string;
-  en?: string;
-}
-
-export type ProgressMap = Record<string, ProgressEntry>;
+export type { ProgressEntry, ProgressMap, WordStatus } from '../pluginTypes';
 
 const STORAGE_KEY = 'openedu-v2-english-progress.v1';
+
+/** 平台在 main.tsx 挂上的进度 API；纯浏览器 dev 没有它，只走 localStorage。 */
+function platformProgressApi(): ProgressApi | undefined {
+  return (globalThis as typeof globalThis & { __OPENEDU_PROGRESS_API__?: ProgressApi })
+    .__OPENEDU_PROGRESS_API__;
+}
 
 function isStatus(value: unknown): value is WordStatus {
   return value === 'pending' || value === 'learning' || value === 'mastered';
 }
 
+function normalize(value: unknown): ProgressMap {
+  const raw =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const result: ProgressMap = {};
+  Object.entries(raw).forEach(([key, item]) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+    const entry = item as Record<string, unknown>;
+    if (!isStatus(entry.status) || typeof entry.course !== 'string') return;
+    const normalized: ProgressEntry = { status: entry.status, course: entry.course };
+    if (typeof entry.chapter === 'string') normalized.chapter = entry.chapter;
+    if (typeof entry.zh === 'string') normalized.zh = entry.zh;
+    if (typeof entry.en === 'string') normalized.en = entry.en;
+    result[key] = normalized;
+  });
+  return result;
+}
+
 export function readProgress(): ProgressMap {
   if (typeof localStorage === 'undefined') return {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, Partial<ProgressEntry>>;
-    const result: ProgressMap = {};
-    Object.entries(parsed).forEach(([key, value]) => {
-      if (!value || !isStatus(value.status) || typeof value.course !== 'string') return;
-      result[key] = {
-        status: value.status,
-        course: value.course,
-        ...(typeof value.chapter === 'string' ? { chapter: value.chapter } : {}),
-        ...(typeof value.zh === 'string' ? { zh: value.zh } : {}),
-        ...(typeof value.en === 'string' ? { en: value.en } : {}),
-      };
-    });
-    return result;
+    return normalize(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}'));
   } catch {
     return {};
   }
 }
 
+/** 串行写入本机档案，避免连续点击时 IPC 到达顺序颠倒覆盖较新的进度。 */
+let writeQueue: Promise<void> = Promise.resolve();
+
 export function writeProgress(map: ProgressMap): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    /* storage unavailable: progress remains in memory for this session */
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      /* storage unavailable: progress remains in memory for this session */
+    }
   }
+  const api = platformProgressApi();
+  if (!api) return;
+  writeQueue = writeQueue.then(() => api.writeProgress(map)).catch(() => {});
 }
 
 export function useCourseProgress(course: string) {
+  const api = useMemo(() => platformProgressApi(), []);
   const [map, setMap] = useState<ProgressMap>(() => readProgress());
+  const revision = useRef(0);
+
+  useEffect(() => {
+    if (!api) return;
+    let cancelled = false;
+    const startedAt = revision.current;
+    void api
+      .readProgress()
+      .then((stored) => {
+        if (!cancelled && revision.current === startedAt) setMap(normalize(stored));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const setStatus = useCallback(
     (key: string, status: WordStatus, meta: Omit<ProgressEntry, 'status' | 'course'> = {}) => {
+      revision.current += 1;
       setMap((previous) => {
         const next: ProgressMap = {
           ...previous,

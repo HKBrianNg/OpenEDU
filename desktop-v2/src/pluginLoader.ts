@@ -29,6 +29,7 @@ import {
   englishApi,
   gamesApi,
   musicApi,
+  progressApi,
   scienceApi,
   sportsApi,
   webAdminApi,
@@ -478,6 +479,7 @@ export async function loadPlugins(
     ['english-core', englishApi],
     ['chinese-core', chineseApi],
     ['content-core', contentApi],
+    ['progress-core', progressApi],
     ['data-admin-core', dataAdminApi],
     ['web-admin-core', webAdminApi],
   ]);

@@ -396,3 +396,96 @@ export function createProfile(payload: Record<string, unknown>): CreateProfileRe
   }
   return { ok: true, user: { id, name, email, role } };
 }
+
+// ── 学习进度（离线模式：按用户存 <id>.progress.json，不经 worker） ──────────
+
+export type StoredProgressStatus = 'pending' | 'learning' | 'mastered';
+
+export interface StoredProgressEntry {
+  status: StoredProgressStatus;
+  chapter: string;
+  zh: string;
+  course: string;
+  en?: string;
+}
+
+export type StoredProgressMap = Record<string, StoredProgressEntry>;
+
+export interface LoadProgressResult {
+  ok: boolean;
+  code?: string;
+  data?: StoredProgressMap;
+}
+
+export interface SaveProgressResult {
+  ok: boolean;
+  code?: string;
+}
+
+/** 附属数据只允许当前会话用户读写，渲染层不能改别人的 JSON。 */
+function ownScopedFile(id: string, suffix: string): string | null {
+  if (!SAFE_FILE_ID.test(id)) return null;
+  const session = loadSession();
+  if (!session || session.userId !== id) return null;
+  return path.join(profileDirectory(), `${id}.${suffix}.json`);
+}
+
+function normalizeStoredProgress(value: unknown): StoredProgressMap {
+  const raw =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const result: StoredProgressMap = {};
+  for (const [key, item] of Object.entries(raw)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    if (
+      entry.status !== 'pending' &&
+      entry.status !== 'learning' &&
+      entry.status !== 'mastered'
+    ) {
+      continue;
+    }
+    result[key] = {
+      status: entry.status,
+      chapter: typeof entry.chapter === 'string' ? entry.chapter : '',
+      zh: typeof entry.zh === 'string' ? entry.zh : '',
+      course: typeof entry.course === 'string' && entry.course ? entry.course : 'EnglishWord',
+      ...(typeof entry.en === 'string' ? { en: entry.en } : {}),
+    };
+  }
+  return result;
+}
+
+export function loadProfileProgress(payload: { id?: string }): LoadProgressResult {
+  const file = ownScopedFile(payload?.id || '', 'progress');
+  if (!file) return { ok: false, code: 'FORBIDDEN' };
+  if (!fs.existsSync(file)) return { ok: true, data: {} };
+  try {
+    return {
+      ok: true,
+      data: normalizeStoredProgress(JSON.parse(fs.readFileSync(file, 'utf8'))),
+    };
+  } catch {
+    return { ok: false, code: 'READ_FAILED' };
+  }
+}
+
+export function saveProfileProgress(payload: {
+  id?: string;
+  progress?: unknown;
+}): SaveProgressResult {
+  const file = ownScopedFile(payload?.id || '', 'progress');
+  if (!file) return { ok: false, code: 'FORBIDDEN' };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      `${JSON.stringify(normalizeStoredProgress(payload?.progress), null, 2)}\n`,
+      'utf8',
+    );
+    return { ok: true };
+  } catch {
+    return { ok: false, code: 'WRITE_FAILED' };
+  }
+}

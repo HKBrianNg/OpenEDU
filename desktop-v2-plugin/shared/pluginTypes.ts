@@ -220,3 +220,21 @@ export interface ContentApi {
   assetUrl: (module: string, file: string) => string;
   chapterUrl: (module: string, contentLink: string) => string;
 }
+
+export type WordStatus = 'pending' | 'learning' | 'mastered';
+
+export interface ProgressEntry {
+  status: WordStatus;
+  course: string;
+  chapter?: string;
+  zh?: string;
+  en?: string;
+}
+
+export type ProgressMap = Record<string, ProgressEntry>;
+
+/** 学习进度由平台按登录用户存到本机档案，插件不直接接触 IPC。 */
+export interface ProgressApi {
+  readProgress: () => Promise<ProgressMap>;
+  writeProgress: (map: ProgressMap) => Promise<void>;
+}

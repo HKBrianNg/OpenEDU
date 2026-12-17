@@ -258,6 +258,60 @@ function createProfile(payload) {
   }
   return { ok: true, user: { id, name, email, role } };
 }
+function ownScopedFile(id, suffix) {
+  if (!SAFE_FILE_ID.test(id)) return null;
+  const session = loadSession();
+  if (!session || session.userId !== id) return null;
+  return path.join(profileDirectory(), `${id}.${suffix}.json`);
+}
+function normalizeStoredProgress(value) {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {};
+  for (const [key, item] of Object.entries(raw)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const entry = item;
+    if (entry.status !== "pending" && entry.status !== "learning" && entry.status !== "mastered") {
+      continue;
+    }
+    result[key] = {
+      status: entry.status,
+      chapter: typeof entry.chapter === "string" ? entry.chapter : "",
+      zh: typeof entry.zh === "string" ? entry.zh : "",
+      course: typeof entry.course === "string" && entry.course ? entry.course : "EnglishWord",
+      ...typeof entry.en === "string" ? { en: entry.en } : {}
+    };
+  }
+  return result;
+}
+function loadProfileProgress(payload) {
+  const file = ownScopedFile((payload == null ? void 0 : payload.id) || "", "progress");
+  if (!file) return { ok: false, code: "FORBIDDEN" };
+  if (!fs.existsSync(file)) return { ok: true, data: {} };
+  try {
+    return {
+      ok: true,
+      data: normalizeStoredProgress(JSON.parse(fs.readFileSync(file, "utf8")))
+    };
+  } catch {
+    return { ok: false, code: "READ_FAILED" };
+  }
+}
+function saveProfileProgress(payload) {
+  const file = ownScopedFile((payload == null ? void 0 : payload.id) || "", "progress");
+  if (!file) return { ok: false, code: "FORBIDDEN" };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      `${JSON.stringify(normalizeStoredProgress(payload == null ? void 0 : payload.progress), null, 2)}
+`,
+      "utf8"
+    );
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "WRITE_FAILED" };
+  }
+}
 function registerUserProfileIpc() {
   ensureBuiltInRoot();
   ipcMain.handle("profile:login", async (_event, payload) => loginWithProfile(payload));
@@ -273,6 +327,14 @@ function registerUserProfileIpc() {
   ipcMain.handle(
     "profile:create",
     async (_event, payload) => createProfile(payload)
+  );
+  ipcMain.handle(
+    "profile:load-progress",
+    async (_event, payload) => loadProfileProgress(payload ?? {})
+  );
+  ipcMain.handle(
+    "profile:save-progress",
+    async (_event, payload) => saveProfileProgress(payload ?? {})
   );
 }
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";

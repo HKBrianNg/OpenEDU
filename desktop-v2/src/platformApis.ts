@@ -15,6 +15,9 @@ import type {
   MusicApi,
   MusicEntry,
   ProbeResult,
+  ProgressApi,
+  ProgressEntry,
+  ProgressMap,
   ScienceApi,
   ScienceEntry,
   SportEntry,
@@ -22,6 +25,7 @@ import type {
   TextResult,
   WebAdminApi,
   WebAdminEntry,
+  WordStatus,
 } from '../../desktop-v2-plugin/shared/pluginTypes';
 
 const games: GameEntry[] = [];
@@ -390,5 +394,96 @@ export const contentApi: ContentApi = {
         ? parts.map(encodeURIComponent).join('/')
         : `${encodeURIComponent(parts[0] || '')}/${encodeURIComponent(parts[0] || '')}`;
     return withVersion(`${contentBaseUrl(module)}/${relPath}.json`);
+  },
+};
+
+// ── 学习进度：桌面端按登录用户写本机档案，纯浏览器 dev 回落 localStorage ────
+
+const PROGRESS_USER_KEY = 'openedu-v2-user';
+const PROGRESS_STORAGE_KEY = 'openedu-v2-english-progress.v1';
+
+function currentUserId(): string | null {
+  try {
+    const raw = localStorage.getItem(PROGRESS_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { id?: unknown };
+    return typeof parsed.id === 'string' && parsed.id ? parsed.id : null;
+  } catch {
+    return null;
+  }
+}
+
+function progressViaIpc(
+  channel: 'profile:load-progress' | 'profile:save-progress',
+  payload: Record<string, unknown>,
+): Promise<unknown> | null {
+  const ipc = (
+    window as unknown as {
+      ipcRenderer?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    }
+  ).ipcRenderer;
+  if (!ipc?.invoke) return null;
+  return ipc.invoke(channel, payload);
+}
+
+function isWordStatus(value: unknown): value is WordStatus {
+  return value === 'pending' || value === 'learning' || value === 'mastered';
+}
+
+function normalizeProgressMap(value: unknown): ProgressMap {
+  const raw =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const result: ProgressMap = {};
+  for (const [key, item] of Object.entries(raw)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    if (!isWordStatus(entry.status) || typeof entry.course !== 'string') continue;
+    const normalized: ProgressEntry = { status: entry.status, course: entry.course };
+    if (typeof entry.chapter === 'string') normalized.chapter = entry.chapter;
+    if (typeof entry.zh === 'string') normalized.zh = entry.zh;
+    if (typeof entry.en === 'string') normalized.en = entry.en;
+    result[key] = normalized;
+  }
+  return result;
+}
+
+function readLocalProgress(): ProgressMap {
+  try {
+    return normalizeProgressMap(JSON.parse(localStorage.getItem(PROGRESS_STORAGE_KEY) ?? '{}'));
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalProgress(map: ProgressMap): void {
+  try {
+    localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* storage unavailable: progress remains in memory for this session */
+  }
+}
+
+export const progressApi: ProgressApi = {
+  async readProgress() {
+    const id = currentUserId();
+    const local = id ? progressViaIpc('profile:load-progress', { id }) : null;
+    if (local) {
+      const result = (await local) as { ok?: boolean; data?: unknown };
+      if (!result?.ok) throw new Error('progress load failed');
+      return normalizeProgressMap(result.data);
+    }
+    return readLocalProgress();
+  },
+  async writeProgress(map) {
+    const id = currentUserId();
+    const local = id ? progressViaIpc('profile:save-progress', { id, progress: map }) : null;
+    if (local) {
+      const result = (await local) as { ok?: boolean };
+      if (!result?.ok) throw new Error('progress save failed');
+      return;
+    }
+    writeLocalProgress(map);
   },
 };

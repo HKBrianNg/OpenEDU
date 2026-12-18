@@ -38,7 +38,12 @@ const plugin: PluginModule = {
       path: ROUTE,
       title,
       component: ({ ctx: routeCtx }) => (
-        <EnglishReviewPage progressApi={progressApi} contentApi={contentApi} t={createT(routeCtx)} />
+        <EnglishReviewPage
+          progressApi={progressApi}
+          contentApi={contentApi}
+          t={createT(routeCtx)}
+          locale={routeCtx.locale}
+        />
       ),
     });
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerUserProfileIpc } from './userProfiles';
 import { registerDataAdminIpc } from './dataAdminIpc';
+import { registerSystemConfigIpc } from './systemConfigIpc';
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  registerSystemConfigIpc();
   registerUserProfileIpc();
   registerDataAdminIpc();
   createWindow();

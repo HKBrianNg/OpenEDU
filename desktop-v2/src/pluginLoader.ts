@@ -114,6 +114,10 @@ export interface LoadedPlugins {
     id: string,
     onProgress?: PluginDownloadProgressCallback,
   ) => Promise<LoadedPlugins>;
+  updatePlugin: (
+    id: string,
+    onProgress?: PluginDownloadProgressCallback,
+  ) => Promise<LoadedPlugins>;
   uninstallPlugin: (id: string) => Promise<LoadedPlugins>;
   enablePlugin: (id: string) => Promise<LoadedPlugins>;
   disablePlugin: (id: string) => Promise<LoadedPlugins>;
@@ -134,6 +138,17 @@ interface ManifestEntry {
   bundle: string;
   manifest: PluginManifest;
 }
+
+export interface PluginUpdateInfo {
+  id: string;
+  name: string;
+  installedVersion: string;
+  latestVersion: string;
+  bundle: string;
+}
+
+/** 最近一次「检查更新」拉到的线上清单，确认下载时用它取新版 bundle URL。 */
+let latestRegistry: RemoteRegistry | null = null;
 
 interface PluginContribution {
   routes: string[];
@@ -253,6 +268,39 @@ async function fetchRegistry(): Promise<RemoteRegistry> {
   if (!Array.isArray(registry.plugins)) throw new Error('Invalid plugin registry');
   writeCachedRegistry(registry);
   return registry;
+}
+
+/** 检查已安装插件的版本差异；只拉清单，不下载任何 bundle。 */
+export async function checkPluginUpdates(
+  locale: PluginLocale = 'zh-CN',
+): Promise<PluginUpdateInfo[]> {
+  const registry = await fetchRegistry();
+  latestRegistry = registry;
+  const states = readStoredStates();
+  const updates: PluginUpdateInfo[] = [];
+
+  for (const plugin of registry.plugins) {
+    if (
+      !plugin ||
+      plugin.hidden ||
+      !states[plugin.id]?.installed ||
+      typeof plugin.id !== 'string' ||
+      typeof plugin.version !== 'string' ||
+      typeof plugin.bundle !== 'string'
+    ) {
+      continue;
+    }
+    const stored = await getPluginBundle(plugin.id).catch(() => undefined);
+    if (stored && stored.version === plugin.version) continue;
+    updates.push({
+      id: plugin.id,
+      name: localizeManifestText(locale, plugin.nameI18n as LocalizedText | undefined, plugin.name),
+      installedVersion: stored?.version ?? '-',
+      latestVersion: plugin.version,
+      bundle: plugin.bundle,
+    });
+  }
+  return updates;
 }
 
 function revokeBundleUrl(id: string): void {
@@ -577,10 +625,17 @@ export async function loadPlugins(
     forceDownload = false,
     onProgress?: PluginDownloadProgressCallback,
     allowDownload = true,
+    overrideEntry?: ManifestEntry,
   ): Promise<void> {
     if (instances.has(id)) return;
-    const entry = entryById.get(id);
+    const entry = overrideEntry ?? entryById.get(id);
     if (!entry) throw new Error(`Unknown plugin: ${id}`);
+    if (overrideEntry) {
+      entryById.set(id, entry);
+      const index = entries.findIndex((item) => item.id === id);
+      if (index >= 0) entries[index] = entry;
+      else entries.push(entry);
+    }
 
     const state = states[id];
     if (!state || !state.installed || !state.enabled) return;
@@ -676,6 +731,7 @@ export async function loadPlugins(
           },
           onProgress,
         ),
+      updatePlugin: (id, onProgress) => updatePlugin(id, onProgress),
       uninstallPlugin: (id) => uninstallPlugin(id),
       enablePlugin: (id) => updateState(id, { enabled: true }),
       disablePlugin: (id) => updateState(id, { enabled: false }),
@@ -708,6 +764,36 @@ export async function loadPlugins(
       throw error;
     }
 
+    return makeSnapshot();
+  }
+
+  /** 用户确认后才执行：用最新清单的 bundle 强制下载并重新激活。 */
+  async function updatePlugin(
+    id: string,
+    onProgress?: PluginDownloadProgressCallback,
+  ): Promise<LoadedPlugins> {
+    const latest = latestRegistry?.plugins.find((plugin) => plugin?.id === id);
+    if (!latest || typeof latest.version !== 'string' || typeof latest.bundle !== 'string') {
+      throw new Error('Please check for updates first');
+    }
+    const state = states[id];
+    if (!state?.installed) throw new Error(`Plugin not installed: ${id}`);
+
+    const entry: ManifestEntry = { id, bundle: latest.bundle, manifest: latest };
+    const previousToken = state.installToken;
+    deactivatePlugin(id);
+    state.installToken = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    writeStoredStates(states);
+
+    try {
+      await activatePlugin(id, true, onProgress, true, entry);
+    } catch (error) {
+      if (previousToken) state.installToken = previousToken;
+      else delete state.installToken;
+      writeStoredStates(states);
+      deactivatePlugin(id);
+      throw error;
+    }
     return makeSnapshot();
   }
 

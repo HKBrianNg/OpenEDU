@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { resolveProfileLocation } from './systemConfig';
 
 export interface NotificationPreference {
   email: boolean;
@@ -92,19 +92,9 @@ export function ensureBuiltInRoot(): void {
   }
 }
 
-function configuredProfileDir(): string | null {
-  const raw = process.env.PROFILE_LOCATION || process.env.VITE_PROFILE_LOCATION;
-  if (!raw || !raw.trim()) return null;
-  const value = raw.trim();
-  const expanded = value.startsWith('~')
-    ? path.join(os.homedir(), value.slice(1).replace(/^[\\/]/, ''))
-    : value;
-  return path.isAbsolute(expanded) ? expanded : path.resolve(expanded);
-}
-
-/** 与旧版 desktop 共用同一默认用户档案目录。 */
+/** 系统配置 > 环境变量 > 与旧版 desktop 共用的默认目录。 */
 export function profileDirectory(): string {
-  return configuredProfileDir() ?? path.join(os.homedir(), 'OpenEDUProfiles');
+  return resolveProfileLocation();
 }
 
 function sessionFile(): string {

@@ -488,6 +488,49 @@ function writeLocalProgress(map: ProgressMap): void {
   }
 }
 
+// ── 系统配置：两个本机路径与目录选择都交给主进程 ──────────────────────────
+
+export type SystemConfigSource = 'config' | 'env' | 'default';
+
+export interface SystemConfigView {
+  contentRoot: string;
+  profileLocation: string;
+  contentRootSource: SystemConfigSource;
+  profileLocationSource: SystemConfigSource;
+}
+
+function systemConfigIpc(channel: string, payload?: unknown): Promise<unknown> | null {
+  const ipc = (
+    window as unknown as {
+      ipcRenderer?: { invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    }
+  ).ipcRenderer;
+  if (!ipc?.invoke) return null;
+  return payload === undefined ? ipc.invoke(channel) : ipc.invoke(channel, payload);
+}
+
+export const systemConfigApi = {
+  async get(): Promise<SystemConfigView | null> {
+    const local = systemConfigIpc('system-config:get');
+    if (!local) return null;
+    return (await local) as SystemConfigView;
+  },
+  async set(patch: {
+    contentRoot?: string;
+    profileLocation?: string;
+  }): Promise<SystemConfigView> {
+    const local = systemConfigIpc('system-config:set', patch);
+    if (!local) throw new Error('system config requires the desktop app');
+    return (await local) as SystemConfigView;
+  },
+  async pickDirectory(): Promise<string | null> {
+    const local = systemConfigIpc('system-config:pick-directory');
+    if (!local) return null;
+    const value = await local;
+    return typeof value === 'string' ? value : null;
+  },
+};
+
 export const progressApi: ProgressApi = {
   async readProgress() {
     const id = currentUserId();

@@ -8,6 +8,7 @@ import {
   MoonOutlined,
   SettingOutlined,
   SunOutlined,
+  ToolOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -16,6 +17,7 @@ import { isAdminRoute, isAdminSession } from '../adminAccess';
 import { useAuth, useLocale, useTheme } from '../store/appContext';
 import { LoginModal } from './LoginModal';
 import { PreferencesModal } from './PreferencesModal';
+import { SystemConfigModal } from './SystemConfigModal';
 import { UserAdminModal } from './UserAdminModal';
 import packageJson from '../../package.json';
 
@@ -26,6 +28,7 @@ interface TopMenuProps {
   pluginMenus: PluginMenuEntry[];
   onHome: () => void;
   onNavigate: (route: string) => void;
+  onPluginUpdate: (ids: string[]) => Promise<void>;
 }
 
 const { Header } = Layout;
@@ -59,7 +62,13 @@ function buildPluginMenuItems(menus: PluginMenuEntry[]): MenuProps['items'] {
   return roots;
 }
 
-export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMenuProps) {
+export function TopMenu({
+  currentRoute,
+  pluginMenus,
+  onHome,
+  onNavigate,
+  onPluginUpdate,
+}: TopMenuProps) {
   const { t, setLocale } = useLocale();
   const { isDark, toggleTheme } = useTheme();
   const { user, isAuthenticated, logout } = useAuth();
@@ -67,6 +76,7 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
   const [loginOpen, setLoginOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
   const [userAdminOpen, setUserAdminOpen] = useState(false);
+  const [systemOpen, setSystemOpen] = useState(false);
   const isAdmin = isAdminSession(user, isAuthenticated);
   const visiblePluginMenus = pluginMenus.filter(
     (menu) => isAdmin || !isAdminRoute(menu.route),
@@ -78,6 +88,12 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
   ];
 
   const settingItems: MenuProps['items'] = [
+    {
+      key: 'system',
+      icon: <ToolOutlined />,
+      label: t('systemConfig.title'),
+      onClick: () => setSystemOpen(true),
+    },
     {
       key: 'language',
       icon: <GlobalOutlined />,
@@ -197,6 +213,11 @@ export function TopMenu({ currentRoute, pluginMenus, onHome, onNavigate }: TopMe
       <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
       <PreferencesModal open={prefOpen} onClose={() => setPrefOpen(false)} />
       <UserAdminModal open={userAdminOpen} onClose={() => setUserAdminOpen(false)} />
+      <SystemConfigModal
+        open={systemOpen}
+        onClose={() => setSystemOpen(false)}
+        onPluginUpdate={onPluginUpdate}
+      />
     </Header>
   );
 }

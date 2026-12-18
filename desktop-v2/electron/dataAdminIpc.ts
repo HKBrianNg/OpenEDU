@@ -11,18 +11,16 @@ import {
   isAdminDataNamespace,
   type ModuleRequestContext,
 } from '../dev/dataAdminModules';
+import { resolveContentRoot } from './systemConfig';
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
-
-function contentRoot(): string {
-  const configured = process.env.OPENEDU_CONTENT_ROOT?.trim();
-  // mainDir 是 desktop-v2/electron（源码）或 desktop-v2/dist-electron（打包产物）；
-  // 内容仓库 img-library 与 OpenEDU 同级，所以都要往上三级。
-  return configured ? path.resolve(configured) : path.resolve(mainDir, '../../../img-library/openEDU');
-}
+// mainDir 是 desktop-v2/electron（源码）或 desktop-v2/dist-electron（打包产物）；
+// 内容仓库 img-library 与 OpenEDU 同级，所以都要往上三级。
+const defaultContentRoot = path.resolve(mainDir, '../../../img-library/openEDU');
 
 function buildContext(): ModuleRequestContext {
-  const root = contentRoot();
+  // 每次请求重新解析，系统配置里改了路径就立即生效，不必重启应用。
+  const root = resolveContentRoot(defaultContentRoot);
   return {
     contentRoot: root,
     desktopRoot: path.resolve(mainDir, '../../desktop'),
@@ -52,8 +50,6 @@ function buildContext(): ModuleRequestContext {
 }
 
 export function registerDataAdminIpc(): void {
-  const ctx = buildContext();
-
   ipcMain.handle('data-admin:module', async (_event, payload: unknown) => {
     const body = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
     const namespace = body.namespace;
@@ -64,6 +60,6 @@ export function registerDataAdminIpc(): void {
         ? (rawParams as Record<string, unknown>)
         : {};
     if (!isAdminDataNamespace(namespace) || !action) throw new Error('invalidRequest');
-    return handleModuleRequest(namespace, action, params, ctx);
+    return handleModuleRequest(namespace, action, params, buildContext());
   });
 }

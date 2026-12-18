@@ -1,4 +1,4 @@
-import { ipcMain, app, BrowserWindow, shell } from "electron";
+import { ipcMain, dialog, app, BrowserWindow, shell } from "electron";
 import path, { resolve, extname, join, dirname, basename, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto, { randomUUID } from "node:crypto";
@@ -6,6 +6,69 @@ import fs, { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, rmSync
 import os from "node:os";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
+function configDir() {
+  var _a;
+  const configured = (_a = process.env.OPENEDU_SYSTEM_CONFIG_DIR) == null ? void 0 : _a.trim();
+  return configured ? path.resolve(configured) : path.join(os.homedir(), ".openedu-v2");
+}
+function configFile() {
+  return path.join(configDir(), "system-config.json");
+}
+function readConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(configFile(), "utf8"));
+    return {
+      contentRoot: typeof raw.contentRoot === "string" ? raw.contentRoot : "",
+      profileLocation: typeof raw.profileLocation === "string" ? raw.profileLocation : ""
+    };
+  } catch {
+    return {};
+  }
+}
+function normalizeLocation(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const expanded = trimmed.startsWith("~") ? path.join(os.homedir(), trimmed.slice(1).replace(/^[\\/]/, "")) : trimmed;
+  return path.resolve(expanded);
+}
+function setSystemConfig(patch) {
+  const current = readConfig();
+  const next = {
+    contentRoot: normalizeLocation(patch.contentRoot ?? current.contentRoot ?? ""),
+    profileLocation: normalizeLocation(patch.profileLocation ?? current.profileLocation ?? "")
+  };
+  for (const [key, value] of Object.entries(next)) {
+    if (!value) continue;
+    try {
+      fs.mkdirSync(value, { recursive: true });
+    } catch {
+      throw new Error(`Cannot access ${key}: ${value}`);
+    }
+  }
+  fs.mkdirSync(configDir(), { recursive: true });
+  fs.writeFileSync(configFile(), `${JSON.stringify(next, null, 2)}
+`, "utf8");
+  return next;
+}
+function getSystemConfigView(defaultContentRoot2) {
+  var _a, _b;
+  const config = readConfig();
+  const envContent = (_a = process.env.OPENEDU_CONTENT_ROOT) == null ? void 0 : _a.trim();
+  const envProfile = (_b = process.env.PROFILE_LOCATION || process.env.VITE_PROFILE_LOCATION) == null ? void 0 : _b.trim();
+  const defaultProfile = path.join(os.homedir(), "OpenEDUProfiles");
+  return {
+    contentRoot: config.contentRoot || (envContent ? path.resolve(envContent) : defaultContentRoot2),
+    profileLocation: config.profileLocation || (envProfile ? normalizeLocation(envProfile) : defaultProfile),
+    contentRootSource: config.contentRoot ? "config" : envContent ? "env" : "default",
+    profileLocationSource: config.profileLocation ? "config" : envProfile ? "env" : "default"
+  };
+}
+function resolveContentRoot(defaultContentRoot2) {
+  return getSystemConfigView(defaultContentRoot2).contentRoot;
+}
+function resolveProfileLocation() {
+  return getSystemConfigView("").profileLocation;
+}
 const SAFE_FILE_ID = /^[A-Za-z0-9._-]+$/;
 let activeSession = null;
 const ROOT_ID = "root";
@@ -34,15 +97,8 @@ function ensureBuiltInRoot() {
   } catch {
   }
 }
-function configuredProfileDir() {
-  const raw = process.env.PROFILE_LOCATION || process.env.VITE_PROFILE_LOCATION;
-  if (!raw || !raw.trim()) return null;
-  const value = raw.trim();
-  const expanded = value.startsWith("~") ? path.join(os.homedir(), value.slice(1).replace(/^[\\/]/, "")) : value;
-  return path.isAbsolute(expanded) ? expanded : path.resolve(expanded);
-}
 function profileDirectory() {
-  return configuredProfileDir() ?? path.join(os.homedir(), "OpenEDUProfiles");
+  return resolveProfileLocation();
 }
 function sessionFile() {
   return path.join(profileDirectory(), ".session.json");
@@ -1472,9 +1528,9 @@ function loadVoiceDeps(ctx, needOpenCc) {
   return { tts, opencc };
 }
 function findBookContent(booksRoot, link) {
-  const contentRoot2 = join(booksRoot, "content");
+  const contentRoot = join(booksRoot, "content");
   const target = basename(String(link || "")).replace(/\.json$/i, "").toLowerCase();
-  const fallback = join(contentRoot2, `${basename(String(link || "")).replace(/\.json$/i, "")}.json`);
+  const fallback = join(contentRoot, `${basename(String(link || "")).replace(/\.json$/i, "")}.json`);
   const walk = (dir) => {
     let entries;
     try {
@@ -1494,7 +1550,7 @@ function findBookContent(booksRoot, link) {
     }
     return null;
   };
-  const file = walk(contentRoot2) || fallback;
+  const file = walk(contentRoot) || fallback;
   return { file, dir: dirname(file) };
 }
 function voiceIsBooksProject(project) {
@@ -1974,17 +2030,13 @@ async function handleOneDrive(action, params, _ctx) {
       return unsupported(action);
   }
 }
-const mainDir$1 = path.dirname(fileURLToPath(import.meta.url));
-function contentRoot() {
-  var _a;
-  const configured = (_a = process.env.OPENEDU_CONTENT_ROOT) == null ? void 0 : _a.trim();
-  return configured ? path.resolve(configured) : path.resolve(mainDir$1, "../../../img-library/openEDU");
-}
+const mainDir$2 = path.dirname(fileURLToPath(import.meta.url));
+const defaultContentRoot$1 = path.resolve(mainDir$2, "../../../img-library/openEDU");
 function buildContext() {
-  const root = contentRoot();
+  const root = resolveContentRoot(defaultContentRoot$1);
   return {
     contentRoot: root,
-    desktopRoot: path.resolve(mainDir$1, "../../desktop"),
+    desktopRoot: path.resolve(mainDir$2, "../../desktop"),
     safeResolve: (rel) => {
       const full = path.resolve(root, rel || ".");
       const check = path.relative(root, full);
@@ -2010,7 +2062,6 @@ function buildContext() {
   };
 }
 function registerDataAdminIpc() {
-  const ctx = buildContext();
   ipcMain.handle("data-admin:module", async (_event, payload) => {
     const body = payload && typeof payload === "object" ? payload : {};
     const namespace = body.namespace;
@@ -2018,7 +2069,33 @@ function registerDataAdminIpc() {
     const rawParams = body.params;
     const params = rawParams && typeof rawParams === "object" && !Array.isArray(rawParams) ? rawParams : {};
     if (!isAdminDataNamespace(namespace) || !action) throw new Error("invalidRequest");
-    return handleModuleRequest(namespace, action, params, ctx);
+    return handleModuleRequest(namespace, action, params, buildContext());
+  });
+}
+const mainDir$1 = path.dirname(fileURLToPath(import.meta.url));
+const defaultContentRoot = path.resolve(mainDir$1, "../../../img-library/openEDU");
+function asPatch(payload) {
+  const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const patch = {};
+  for (const key of ["contentRoot", "profileLocation"]) {
+    if (body[key] === void 0) continue;
+    if (typeof body[key] !== "string") throw new Error(`invalid ${key}`);
+    patch[key] = body[key];
+  }
+  return patch;
+}
+function registerSystemConfigIpc() {
+  ipcMain.handle("system-config:get", async () => getSystemConfigView(defaultContentRoot));
+  ipcMain.handle("system-config:set", async (_event, payload) => {
+    setSystemConfig(asPatch(payload));
+    return getSystemConfigView(defaultContentRoot);
+  });
+  ipcMain.handle("system-config:pick-directory", async () => {
+    const result = await dialog.showOpenDialog({
+      title: "OpenEDU",
+      properties: ["openDirectory", "createDirectory"]
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
   });
 }
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
@@ -2047,6 +2124,7 @@ function createWindow() {
   }
 }
 void app.whenReady().then(() => {
+  registerSystemConfigIpc();
   registerUserProfileIpc();
   registerDataAdminIpc();
   createWindow();

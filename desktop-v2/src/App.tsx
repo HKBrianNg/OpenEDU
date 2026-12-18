@@ -637,23 +637,30 @@ function Shell() {
   const marketplaceMatch = activeRoute.match(/^\/marketplace(?:\/([^/]+))?$/);
   const showTabs = Boolean(plugins) && isTabRoute(activeRoute) && !deniedAdminRoute;
 
-  const handlePluginAction = async (id: string, action: PluginAction) => {
+  const handlePluginAction = async (id: string, action: PluginAction | 'update') => {
     if (!plugins) return;
 
     const affectedRoutes =
-      action === 'uninstall' || action === 'disable' ? pluginTabRoutes(id, plugins) : [];
-    const otherActions = {
+      action === 'uninstall' || action === 'disable' || action === 'update'
+        ? pluginTabRoutes(id, plugins)
+        : [];
+    const otherActions: Record<
+      Exclude<PluginAction, 'install'>,
+      (id: string) => Promise<LoadedPlugins>
+    > = {
       uninstall: plugins.uninstallPlugin,
       enable: plugins.enablePlugin,
       disable: plugins.disablePlugin,
     };
-    const successKey = {
+    const successKey: Record<PluginAction | 'update', string> = {
       install: 'shell.installSuccess',
+      update: 'shell.updateSuccess',
       uninstall: 'shell.uninstallSuccess',
       enable: 'shell.enableSuccess',
       disable: 'shell.disableSuccess',
-    }[action];
-    const progressKey = action === 'install' ? `plugin-install-${id}` : undefined;
+    };
+    const progressKey =
+      action === 'install' || action === 'update' ? `plugin-install-${id}` : undefined;
 
     const showProgress = (progress: PluginDownloadProgress): void => {
       if (!progressKey) return;
@@ -689,19 +696,21 @@ function Shell() {
       const next =
         action === 'install'
           ? await plugins.installPlugin(id, showProgress)
-          : await otherActions[action](id);
+          : action === 'update'
+            ? await plugins.updatePlugin(id, showProgress)
+            : await otherActions[action](id);
       setPlugins(next);
       if (affectedRoutes.length > 0) closeTabs(affectedRoutes);
 
       if (progressKey) {
         notification.success({
           key: progressKey,
-          title: `${t(successKey)}: ${id}`,
+          title: `${t(successKey[action])}: ${id}`,
           description: t('shell.downloadComplete'),
           duration: 2.5,
         });
       } else {
-        message.success(`${t(successKey)}: ${id}`);
+        message.success(`${t(successKey[action])}: ${id}`);
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -726,6 +735,11 @@ function Shell() {
       await handlePluginAction(ids[index], 'install');
       onProgress(index + 1, ids.length);
     }
+  };
+
+  /** 系统配置里用户确认下载后，按顺序更新勾选的插件。 */
+  const handlePluginUpdates = async (ids: string[]) => {
+    for (const id of ids) await handlePluginAction(id, 'update');
   };
 
   const renderNavigationPage = () => {
@@ -774,6 +788,7 @@ function Shell() {
         pluginMenus={plugins?.menus ?? []}
         onHome={() => navigate('/')}
         onNavigate={navigate}
+        onPluginUpdate={handlePluginUpdates}
       />
       <Layout style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <Sidebar

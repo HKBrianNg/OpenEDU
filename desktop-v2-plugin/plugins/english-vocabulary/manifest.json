@@ -1,0 +1,29 @@
+{
+  "id": "english-vocabulary",
+  "name": "English Vocabulary",
+  "nameI18n": {
+    "zh-CN": "英文字汇",
+    "zh-TW": "英文字彙",
+    "en": "English Vocabulary"
+  },
+  "version": "1.0.0",
+  "entitlement": "english",
+  "publisher": "OpenEDU Labs",
+  "description": "按级别分组的英文字汇表，可模糊中文自测，点英文听英文、点中文听中文。",
+  "descriptionI18n": {
+    "zh-CN": "按级别分组的英文字汇表，可模糊中文自测，点英文听英文、点中文听中文。",
+    "zh-TW": "按級別分組的英文字彙表，可模糊中文自測，點英文聽英文、點中文聽中文。",
+    "en": "Level-by-level English word lists with a Chinese blur toggle and click-to-listen English and Chinese audio."
+  },
+  "icon": "🔤",
+  "downloads": 1200,
+  "rating": 4.7,
+  "ratingCount": 10,
+  "publishedAt": "2026-12-18",
+  "lastUpdated": "2026-12-18",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/EnglishWord/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/EnglishWord",
+  "categories": ["english", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

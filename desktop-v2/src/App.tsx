@@ -91,7 +91,8 @@ function Sidebar({
   onPluginActionMany,
   onConnect,
 }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  // 启动时外挂商店 leftbar 默认关闭，用户可用 Sider 自带的收起/展开按钮打开。
+  const [collapsed, setCollapsed] = useState(true);
   const [query, setQuery] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
   const [selection, setSelection] = useState<string[]>([]);
@@ -344,12 +345,12 @@ function Sidebar({
           className="custom-scroll"
           style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}
         >
-          {!plugins && (
+          {!collapsed && !plugins && (
             <div style={{ padding: 16, textAlign: 'center' }}>
               <Spin size="small" />
             </div>
           )}
-          {plugins && visiblePlugins.length === 0 && (
+          {!collapsed && plugins && visiblePlugins.length === 0 && (
             plugins.pluginStates.length === 0 ? (
               <div
                 style={{

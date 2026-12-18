@@ -1,0 +1,29 @@
+{
+  "id": "english-review",
+  "name": "English Review",
+  "nameI18n": {
+    "zh-CN": "英文复习",
+    "zh-TW": "英文複習",
+    "en": "English Review"
+  },
+  "version": "1.0.0",
+  "entitlement": "dashboard",
+  "publisher": "OpenEDU Labs",
+  "description": "从已学单字抽 10 题，看中文填英文，一次填完再提交打分，错题标红并显示正确答案。",
+  "descriptionI18n": {
+    "zh-CN": "从已学单字抽 10 题，看中文填英文，一次填完再提交打分，错题标红并显示正确答案。",
+    "zh-TW": "從已學單字抽 10 題，看中文填英文，一次填完再提交批改打分，錯題標紅並顯示正確答案。",
+    "en": "Ten questions drawn from learned words: read Chinese, type English, submit once for a score, with wrong answers highlighted and the correct word shown beside them."
+  },
+  "icon": "📝",
+  "downloads": 900,
+  "rating": 4.7,
+  "ratingCount": 8,
+  "publishedAt": "2026-12-18",
+  "lastUpdated": "2026-12-18",
+  "dataUrl": "https://cdn.jsdelivr.net/gh/HKBrianNg/img-library@main/openEDU/EnglishWord/data.json?v=1",
+  "dataBrowserUrl": "https://github.com/HKBrianNg/img-library/tree/main/openEDU/EnglishWord",
+  "categories": ["dashboard", "learning"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

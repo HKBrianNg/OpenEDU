@@ -94,6 +94,29 @@ export function useCourseProgress(course: string) {
     [course],
   );
 
+  /** 一次写入多笔进度，避免逐笔 setStatus 产生连串 IPC 写档。 */
+  const setStatuses = useCallback(
+    (
+      updates: Array<{
+        key: string;
+        status: WordStatus;
+        meta?: Omit<ProgressEntry, 'status' | 'course'>;
+      }>,
+    ) => {
+      if (!updates.length) return;
+      revision.current += 1;
+      setMap((previous) => {
+        const next: ProgressMap = { ...previous };
+        updates.forEach(({ key, status, meta }) => {
+          next[key] = { ...(meta ?? {}), status, course };
+        });
+        writeProgress(next);
+        return next;
+      });
+    },
+    [course],
+  );
+
   const toggleStatus = useCallback(
     (
       key: string,
@@ -120,5 +143,5 @@ export function useCourseProgress(course: string) {
     [getEntry],
   );
 
-  return { map, getEntry, getStatus, setStatus, toggleStatus };
+  return { map, getEntry, getStatus, setStatus, setStatuses, toggleStatus };
 }

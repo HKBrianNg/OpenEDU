@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/english-vocabulary",
+  "description": "Level-based English vocabulary plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/english-review",
+  "description": "Ten-question English review quiz for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

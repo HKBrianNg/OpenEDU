@@ -6,6 +6,7 @@ export const DEFAULT_BASE_URL = 'http://localhost:11434';
 export interface ModelInfo {
   name: string;
   size: number;
+  capabilities?: string[];
   details?: {
     parameter_size?: string;
     quantization_level?: string;
@@ -74,7 +75,7 @@ export async function stopModel(url: string, model: string): Promise<void> {
 
 export async function streamChat(
   url: string,
-  payload: { model: string; messages: ChatMessagePayload[]; think?: boolean },
+  payload: { model: string; messages: ChatMessagePayload[]; think?: boolean; system?: string },
   onChunk: (chunk: ChatChunk) => void,
   signal: AbortSignal,
 ): Promise<void> {

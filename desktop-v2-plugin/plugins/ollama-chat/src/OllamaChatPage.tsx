@@ -60,6 +60,23 @@ function writeSetting(key: string, value: string): void {
   }
 }
 
+/** 从 details.parameter_size（如 4.0B / 0.6B）解析参数规模，用来挑默认模型。 */
+function parameterScale(item: ModelInfo): number {
+  const raw = item.details?.parameter_size ?? '';
+  const match = raw.match(/([\d.]+)\s*B/i);
+  return match ? Number.parseFloat(match[1]) || 0 : 0;
+}
+
+/** 默认优先用参数量最大的模型；小模型只适合窄任务，事实问答容易胡说。 */
+function preferredModel(list: ModelInfo[]): string {
+  const best = list.reduce<ModelInfo | null>(
+    (current, item) =>
+      !current || parameterScale(item) > parameterScale(current) ? item : current,
+    null,
+  );
+  return best?.name ?? list[0]?.name ?? '';
+}
+
 function describeError(cause: unknown, t: Translate): string {
   const text = cause instanceof Error ? cause.message : String(cause ?? '');
   if (/^HTTP \d+/.test(text)) return `${t('ollama.error.http')} (${text})`;
@@ -83,7 +100,8 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [think, setThink] = useState(() => readSetting(THINK_KEY, '') === '1');
+  // 默认让思考进折叠区：qwen3 这类模型关掉 think 时反而把推理独白写进正文。
+  const [think, setThink] = useState(() => readSetting(THINK_KEY, '') !== '0');
   const [prompts, setPrompts] = useState<QuickPrompt[]>(() => loadQuickPrompts(locale));
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -95,7 +113,7 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
 
   useEffect(() => writeSetting(BASE_URL_KEY, baseUrl), [baseUrl]);
   useEffect(() => writeSetting(CHAT_MODEL_KEY, activeModel), [activeModel]);
-  useEffect(() => writeSetting(THINK_KEY, think ? '1' : ''), [think]);
+  useEffect(() => writeSetting(THINK_KEY, think ? '1' : '0'), [think]);
 
   const refresh = useCallback(async () => {
     try {
@@ -105,7 +123,7 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
       setOnline(true);
       setError('');
       setActiveModel((previous) =>
-        previous && list.some((item) => item.name === previous) ? previous : (list[0]?.name ?? ''),
+        previous && list.some((item) => item.name === previous) ? previous : preferredModel(list),
       );
       setSelected((previous) => previous.filter((name) => list.some((item) => item.name === name)));
     } catch (cause) {
@@ -205,7 +223,12 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
         {
           model: activeModel,
           messages: [...history, { role: 'user', content }],
-          think,
+          system: t('ollama.chat.system'),
+          // 只有声明 thinking 能力的模型才接受 think 参数，避免不支持的模型报 400。
+          think:
+            think &&
+            (models.find((item) => item.name === activeModel)?.capabilities?.includes('thinking') ??
+              false),
         },
         (chunk) => {
           if (chunk.error) throw new Error(chunk.error);
@@ -277,6 +300,11 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
   };
 
   const selectedLabel = useMemo(() => `${t('ollama.model.selected')} ${selected.length}`, [selected.length, t]);
+  const activeInfo = useMemo(
+    () => models.find((item) => item.name === activeModel),
+    [models, activeModel],
+  );
+  const smallModel = Boolean(activeInfo && parameterScale(activeInfo) > 0 && parameterScale(activeInfo) < 2);
 
   return (
     <div className="ollama-chat">
@@ -503,6 +531,7 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
                   {models.map((item) => (
                     <option key={item.name} value={item.name}>
                       {item.name}
+                      {item.details?.parameter_size ? ` (${item.details.parameter_size})` : ''}
                     </option>
                   ))}
                 </select>
@@ -562,6 +591,9 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
           </div>
 
           <div className="ollama-dialog__foot">
+            {smallModel ? (
+              <div className="ollama-dialog__notice">⚠️ {t('ollama.chat.smallModel')}</div>
+            ) : null}
             {prompts.length ? (
               <div className="ollama-dialog__chips">
                 {prompts.map((item) => (

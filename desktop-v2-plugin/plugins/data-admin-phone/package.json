@@ -1,6 +1,6 @@
 {
   "name": "@openedu/data-admin-phone",
-  "description": "Phone Files Admin plugin for OpenEDU Desktop V2",
+  "description": "Text Recognition plugin for OpenEDU Desktop V2",
   "type": "module",
   "peerDependencies": {
     "react": "18.3.1"

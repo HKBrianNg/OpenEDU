@@ -5,7 +5,7 @@ import { PhonePage } from '../../../shared/dataAdmin/PhonePage';
 
 const PLUGIN_ID = 'data-admin-phone';
 const ROUTE = '/admin/data/phone';
-const ICON = '📱';
+const ICON = '📝';
 const MENU_KEY = 'dataAdmin.menu.phone';
 const DESC_KEY = 'dataAdmin.desc.phone';
 const TITLE_KEY = 'dataAdmin.title.phone';

@@ -1566,22 +1566,12 @@ function phoneResolve(ctx: ModuleRequestContext, file: string): string {
   return inside(saveDir, normalized);
 }
 
-function tesseractExe(): string {
-  const configured = String(process.env.TESSERACT_PATH ?? '').trim();
-  if (configured && existsSync(configured)) return configured;
-  const candidates = [
-    'C:\\Program Files\\Tesseract-OCR\\tesseract.exe',
-    'C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe',
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return 'tesseract';
-}
-
-function ocrLangOf(value: unknown): string {
-  const lang = String(value ?? 'eng').trim();
-  return /^(chi_sim|chi_tra|eng)(\+(chi_sim|chi_tra|eng))*$/.test(lang) ? lang : 'eng';
+/** 攫取结果固定存到内容仓库 openEDU/tmp，不受图片来源目录影响。 */
+function phoneTmpFile(params: Params): string {
+  const file = str(params, ['file', 'rel']);
+  const fileName = safeName(file || 'ocr.json', 'ocr.json');
+  if (!/\.json$/i.test(fileName)) throw new Error('invalidFileName');
+  return fileName;
 }
 
 /** 课程库 content 文件：UI 传的 contentLink 通常是纯文件名，需补上 books/content/ 前缀。 */
@@ -1600,19 +1590,7 @@ async function handlePhone(
 ): Promise<unknown> {
   switch (action) {
     case 'state':
-      return {
-        saveDir: phoneSaveDir(ctx),
-        relayEnabled: false,
-        message: 'dev 环境未启用手机 relay，可使用文件接口读写保存目录',
-      };
-
-    case 'relayInfo':
-      return {
-        enabled: false,
-        url: '',
-        connected: false,
-        message: 'dev 环境未启用 relay / 摄像头 native 能力',
-      };
+      return { saveDir: phoneSaveDir(ctx) };
 
     case 'listDir': {
       const saveDir = phoneSaveDir(ctx);
@@ -1694,42 +1672,29 @@ async function handlePhone(
     }
 
     case 'saveJson': {
-      const file = str(params, ['file', 'rel']);
-      const fileName = safeName(file || `ocr-${Date.now()}.json`, `ocr-${Date.now()}.json`);
-      if (!/\.json$/i.test(fileName)) throw new Error('invalidFileName');
-      const target = inside(phoneSaveDir(ctx), fileName);
+      const fileName = phoneTmpFile(params);
+      const target = inside(inside(ctx.contentRoot, 'tmp'), fileName);
+      mkdirSync(dirname(target), { recursive: true });
       const raw = pick(params, ['data', 'json', 'text']);
       const text =
         typeof raw === 'string'
           ? raw
           : `${JSON.stringify(raw ?? {}, null, 2)}\n`;
-      mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, text, 'utf8');
-      return { file: relOf(phoneSaveDir(ctx), target), size: Buffer.byteLength(text, 'utf8') };
+      return { file: `tmp/${fileName}`, dir: inside(ctx.contentRoot, 'tmp'), size: Buffer.byteLength(text, 'utf8') };
+    }
+
+    case 'readJson': {
+      const fileName = phoneTmpFile(params);
+      const target = inside(inside(ctx.contentRoot, 'tmp'), fileName);
+      if (!existsSync(target)) return { json: '', file: `tmp/${fileName}` };
+      const result = readTextCapped(target, ctx);
+      return { ...result, json: result.text, file: `tmp/${fileName}` };
     }
 
     case 'getThumb': {
       const file = phoneResolve(ctx, str(params, ['file', 'rel']));
       return dataUrlOfFile(file, MAX_IMAGE);
-    }
-
-    case 'ocr': {
-      const file = phoneResolve(ctx, str(params, ['file', 'rel']));
-      const exe = tesseractExe();
-      const started = Date.now();
-      const version = await runCommand(exe, ['--version'], 15000);
-      if (version.code !== 0) throw new Error(`tesseract 不可用：${version.stderr.slice(-200)}`);
-      const result = await runCommand(
-        exe,
-        [file, 'stdout', '-l', ocrLangOf(pick(params, ['lang', 'language']))],
-        60000,
-      );
-      if (result.code !== 0) {
-        throw new Error(`OCR 失败：${result.stderr.slice(-300) || result.stdout.slice(-300)}`);
-      }
-      const text = result.stdout.replace(/\r\n/g, '\n').trim();
-      if (!text) throw new Error('OCR 没有识别到文字，不要伪造结果');
-      return { text, ms: Date.now() - started };
     }
 
     case 'translate': {
@@ -1758,12 +1723,6 @@ async function handlePhone(
         message: 'dev 下不能调用系统文件管理器，仅返回绝对路径',
       };
     }
-
-    case 'attach':
-      return { attached: true, phoneConnected: false, message: 'dev 下无 native relay' };
-
-    case 'detach':
-      return { attached: false, phoneConnected: false, message: 'dev 下无 native relay' };
 
     default:
       return unsupported(action);

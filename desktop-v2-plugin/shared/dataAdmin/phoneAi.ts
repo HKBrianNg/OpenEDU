@@ -135,6 +135,24 @@ export function appendBookItems(jsonText: string, newItems: BookItem[], bookTitl
   );
 }
 
+type ItemRecord = Record<string, unknown>;
+
+/** 兼容顶层数组与 { chapters[].content[] } 两种课程 JSON 结构。 */
+function extractItems(parsed: unknown): ItemRecord[] {
+  const valid = (entry: unknown): entry is ItemRecord => !!entry && typeof entry === 'object';
+  if (Array.isArray(parsed)) return parsed.filter(valid);
+  const chapters = asRecord(parsed).chapters;
+  if (!Array.isArray(chapters)) return [];
+  return chapters.flatMap((chapter) => {
+    const content = asRecord(chapter).content;
+    return Array.isArray(content) ? content.filter(valid) : [];
+  });
+}
+
+function itemImageLink(item: ItemRecord): string {
+  return asString(asRecord(item.content).imageLink ?? item.imageLink);
+}
+
 /** 从现有 content JSON 收集已写入的图片名，用于断点续跑时跳过。 */
 export function collectDoneImages(jsonText: string): Set<string> {
   const done = new Set<string>();
@@ -144,25 +162,61 @@ export function collectDoneImages(jsonText: string): Set<string> {
   } catch {
     return done;
   }
-  const chapters = asRecord(parsed).chapters;
-  const items: unknown[] = Array.isArray(parsed)
-    ? parsed
-    : (Array.isArray(chapters) ? chapters : []).flatMap((chapter) => {
-        const content = asRecord(chapter).content;
-        return Array.isArray(content) ? content : [];
-      });
-  const add = (value: unknown) => {
-    asString(value)
+  extractItems(parsed).forEach((item) => {
+    itemImageLink(item)
       .split(',')
       .map((name) => name.trim())
       .filter(Boolean)
       .forEach((name) => done.add(name));
-  };
-  items.forEach((item) => {
-    const row = asRecord(item);
-    add(asRecord(row.content).imageLink ?? row.imageLink);
   });
   return done;
+}
+
+/** 把识别结果按「### 图片名 + 文字」分块，供用户直接修改。 */
+export function renderEditableText(jsonText: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return '';
+  }
+  return extractItems(parsed)
+    .map((item) => `### ${itemImageLink(item)}\n${asString(asRecord(item.content).zh ?? item.zh)}`)
+    .filter((block) => block !== '### \n')
+    .join('\n\n');
+}
+
+/** 把用户改过的文字写回 content.json 的 content.zh，其余字段保持不变。 */
+export function applyEditableText(
+  jsonText: string,
+  edited: string,
+): { json: string; updated: number; unmatched: string[] } {
+  const blocks = new Map<string, string>();
+  const parts = edited.split(/^###[ \t]+(.+?)[ \t]*$/m);
+  for (let index = 1; index < parts.length; index += 2) {
+    const name = parts[index].trim();
+    if (name) blocks.set(name, (parts[index + 1] ?? '').replace(/^\r?\n/, '').replace(/\s+$/, ''));
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    parsed = { chapters: [{ content: [] }] };
+  }
+  const items = extractItems(parsed);
+  let updated = 0;
+  items.forEach((item) => {
+    const link = itemImageLink(item);
+    if (!blocks.has(link)) return;
+    asRecord(item.content).zh = blocks.get(link) ?? '';
+    updated += 1;
+  });
+  const known = new Set(items.map(itemImageLink));
+  return {
+    json: JSON.stringify(parsed, null, 2),
+    updated,
+    unmatched: [...blocks.keys()].filter((name) => !known.has(name)),
+  };
 }
 
 export function readSetting(key: string, fallback: string): string {

@@ -238,36 +238,3 @@ export function FilePicker({
   );
 }
 
-export function Tabs<T extends string>({
-  tabs,
-  active,
-  onChange,
-}: {
-  tabs: { value: T; label: string }[];
-  active: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid rgba(128,128,128,.22)', flexShrink: 0 }}>
-      {tabs.map((tab) => (
-        <button
-          key={tab.value}
-          type="button"
-          onClick={() => onChange(tab.value)}
-          style={{
-            border: 'none',
-            borderBottom: active === tab.value ? '2px solid #1677ff' : '2px solid transparent',
-            background: 'transparent',
-            color: 'inherit',
-            padding: '6px 14px',
-            cursor: 'pointer',
-            fontSize: 13,
-            fontWeight: active === tab.value ? 600 : 400,
-          }}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
-  );
-}

@@ -1,21 +1,21 @@
 {
   "id": "data-admin-phone",
-  "name": "Phone Files Admin",
+  "name": "Text Recognition",
   "nameI18n": {
-    "zh-CN": "手机文件",
-    "zh-TW": "手機檔案",
-    "en": "Phone Files Admin"
+    "zh-CN": "文字识别",
+    "zh-TW": "文字辨識",
+    "en": "Text Recognition"
   },
   "version": "1.0.0",
   "entitlement": "data-admin",
   "publisher": "OpenEDU Labs",
-  "description": "手机文件：手机连接、档案传输、图片 OCR 与课程库编辑。",
+  "description": "指定文件夹里的图片用本机大模型逐张提取文字，结果可编辑并存到 openEDU/tmp。",
   "descriptionI18n": {
-    "zh-CN": "手机文件：手机连接、档案传输、图片 OCR 与课程库编辑。",
-    "zh-TW": "手機檔案：手機連線、檔案傳輸、圖片 OCR 與課程庫編輯。",
-    "en": "Manage phone connection, file transfer, image OCR and course library editing."
+    "zh-CN": "指定文件夹里的图片用本机大模型逐张提取文字，结果可编辑并存到 openEDU/tmp。",
+    "zh-TW": "指定資料夾裡的圖片用本機大模型逐張擷取文字，結果可編輯並存到 openEDU/tmp。",
+    "en": "Extract text from images in a local folder with a local vision model; edit results and save to openEDU/tmp."
   },
-  "icon": "📱",
+  "icon": "📝",
   "downloads": 600,
   "rating": 4.6,
   "ratingCount": 12,

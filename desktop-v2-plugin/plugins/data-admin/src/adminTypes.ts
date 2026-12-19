@@ -142,35 +142,6 @@ export interface VoiceTask {
   genYue: boolean;
 }
 
-export interface PhoneFileEntry {
-  file: string;
-  name: string;
-  size: number;
-  mtime: number;
-}
-
-export interface PhoneState {
-  dir?: string;
-  saveDir?: string;
-  url?: string;
-  connected?: boolean;
-  [key: string]: unknown;
-}
-
-export interface RelayInfo {
-  url: string;
-  port: number;
-  ip: string;
-  ips: string[];
-  valid: boolean;
-}
-
-export interface LibraryChapter {
-  name?: string;
-  en?: string;
-  contentLink?: string;
-}
-
 export interface DriveEntry {
   name: string;
   relPath: string;

@@ -15,6 +15,7 @@ import {
   streamChat,
   type ChatMessagePayload,
   type ModelInfo,
+  type PullProgress,
 } from './api';
 import {
   fetchRecommendedModels,
@@ -88,6 +89,19 @@ function preferredModel(list: ModelInfo[]): string {
   return best?.name ?? list[0]?.name ?? '';
 }
 
+/** Ollama 的 stage 是英文状态串，映射成可读的本地化阶段名。 */
+function stageLabel(status: string | undefined, t: Translate): string {
+  if (!status) return t('ollama.models.pulling');
+  if (status === 'pulling manifest') return t('ollama.models.stage.manifest');
+  if (/verifying/i.test(status)) return t('ollama.models.stage.verify');
+  if (/writing/i.test(status)) return t('ollama.models.stage.write');
+  if (status === 'success') return t('ollama.models.stage.done');
+  if (status.startsWith('pulling ')) {
+    return `${t('ollama.models.stage.download')} ${status.slice(8, 18)}`;
+  }
+  return status;
+}
+
 function langLabel(code: string, t: Translate): string {
   const key = `ollama.models.lang.${code}`;
   const value = t(key);
@@ -129,7 +143,7 @@ export function OllamaChatPage({ t, locale, promptUrl, modelsUrl }: OllamaChatPa
   const [recommended, setRecommended] = useState<RecommendedModel[]>([]);
   const [showModels, setShowModels] = useState(false);
   const [pulling, setPulling] = useState<string | null>(null);
-  const [pullStatus, setPullStatus] = useState('');
+  const [pullProgress, setPullProgress] = useState<PullProgress | null>(null);
   const [pullError, setPullError] = useState('');
 
   const abortRef = useRef<AbortController | null>(null);
@@ -364,21 +378,10 @@ export function OllamaChatPage({ t, locale, promptUrl, modelsUrl }: OllamaChatPa
     const controller = new AbortController();
     pullAbortRef.current = controller;
     setPulling(tag);
-    setPullStatus('');
+    setPullProgress(null);
     setPullError('');
     try {
-      await pullModel(
-        baseUrl,
-        tag,
-        (progress) => {
-          setPullStatus(
-            progress.total && progress.completed
-              ? `${progress.status ?? ''} ${Math.round((progress.completed / progress.total) * 100)}%`
-              : (progress.status ?? ''),
-          );
-        },
-        controller.signal,
-      );
+      await pullModel(baseUrl, tag, (progress) => setPullProgress(progress), controller.signal);
       await refresh();
       setActiveModel(tag);
     } catch (cause) {
@@ -386,7 +389,7 @@ export function OllamaChatPage({ t, locale, promptUrl, modelsUrl }: OllamaChatPa
     } finally {
       pullAbortRef.current = null;
       setPulling(null);
-      setPullStatus('');
+      setPullProgress(null);
     }
   };
 
@@ -781,6 +784,14 @@ export function OllamaChatPage({ t, locale, promptUrl, modelsUrl }: OllamaChatPa
                 recommended.map((item) => {
                   const installed = models.some((model) => model.name === item.tag);
                   const isPulling = pulling === item.tag;
+                  const hasBytes =
+                    Boolean(pullProgress?.total) && typeof pullProgress?.completed === 'number';
+                  const percent = hasBytes
+                    ? Math.min(
+                        100,
+                        Math.round(((pullProgress?.completed ?? 0) / (pullProgress?.total ?? 1)) * 100),
+                      )
+                    : null;
                   return (
                     <div
                       key={item.tag}
@@ -807,8 +818,25 @@ export function OllamaChatPage({ t, locale, promptUrl, modelsUrl }: OllamaChatPa
                         {item.caps?.map((cap) => <span key={cap}>{cap}</span>)}
                       </div>
                       <p className="ollama-modal__hint">{localizedText(item.hint, locale)}</p>
-                      {isPulling && pullStatus ? (
-                        <div className="ollama-modal__progress">{pullStatus}</div>
+                      {isPulling ? (
+                        <div className="ollama-modal__progress">
+                          <div className="ollama-modal__progress-top">
+                            <span>{stageLabel(pullProgress?.status, t)}</span>
+                            <span>
+                              {hasBytes
+                                ? `${formatSize(pullProgress?.completed)} / ${formatSize(pullProgress?.total)} · ${percent}%`
+                                : t('ollama.models.pulling')}
+                            </span>
+                          </div>
+                          <div
+                            className={`ollama-modal__progress-track ${percent === null ? 'is-indeterminate' : ''}`}
+                          >
+                            <div
+                              className="ollama-modal__progress-fill"
+                              style={{ width: `${percent ?? 15}%` }}
+                            />
+                          </div>
+                        </div>
                       ) : null}
                       <div className="ollama-modal__actions">
                         {installed ? (

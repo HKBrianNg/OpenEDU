@@ -706,11 +706,44 @@
   color: var(--oc-muted);
 }
 .ollama-modal__progress {
+  margin: 4px 0 2px;
+}
+.ollama-modal__progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
   font-size: 10px;
   color: var(--oc-primary);
+}
+.ollama-modal__progress-top span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ollama-modal__progress-top span:last-child {
+  flex-shrink: 0;
+  color: var(--oc-muted);
+}
+.ollama-modal__progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #e9ecf7;
+  overflow: hidden;
+}
+.ollama-modal__progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--oc-primary), var(--oc-primary-2));
+  transition: width 0.2s ease;
+}
+.ollama-modal__progress-track.is-indeterminate .ollama-modal__progress-fill {
+  animation: oc-pull-indeterminate 1.2s ease-in-out infinite;
+}
+@keyframes oc-pull-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(600%); }
 }
 .ollama-modal__actions {
   display: flex;

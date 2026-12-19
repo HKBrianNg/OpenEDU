@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AdminPageProps, LibraryChapter, PhoneFileEntry, PhoneState, RelayInfo } from './adminTypes';
 import { adminCall, asArray, asRecord, asString, errorMessage, pickRows, pickText } from './adminApi';
+import {
+  AI_MODEL_KEY,
+  AI_URL_KEY,
+  DEFAULT_OLLAMA_URL,
+  appendBookItems,
+  collectDoneImages,
+  fetchVisionModels,
+  imageBase64,
+  readSetting,
+  transcribeImage,
+  writeSetting,
+  type BookItem,
+  type VisionModel,
+} from './phoneAi';
 import { StyledButton } from './ui';
 import { DataTable, Modal, PageFrame, ProgressLine, Select, SelectAllButton, Tabs, inputStyle, mutedStyle, textareaStyle, toolbarStyle } from './uiAdmin';
 
@@ -9,6 +23,8 @@ const OCR_LANGS = [
   { value: 'chi_sim+eng', label: '简体中文 + English' },
   { value: 'eng', label: 'English' },
 ];
+
+const IMAGE_RE = /\.(png|jpe?g|webp|bmp)$/i;
 
 function normalizeFile(value: unknown): PhoneFileEntry {
   const row = asRecord(value);
@@ -57,6 +73,11 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [aiModels, setAiModels] = useState<VisionModel[]>([]);
+  const [aiModel, setAiModel] = useState(() => readSetting(AI_MODEL_KEY, ''));
+  const [aiUrl, setAiUrl] = useState(() => readSetting(AI_URL_KEY, DEFAULT_OLLAMA_URL));
+  const [aiRunning, setAiRunning] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
 
   const loadState = useCallback(async () => {
     setError('');
@@ -146,6 +167,13 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   }, [dataApi, loadState, loadRelay, loadLibrary]);
 
   useEffect(() => {
+    void loadAiModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => writeSetting(AI_MODEL_KEY, aiModel), [aiModel]);
+  useEffect(() => writeSetting(AI_URL_KEY, aiUrl), [aiUrl]);
+
+  useEffect(() => {
     let alive = true;
     void (async () => {
       for (const file of files) {
@@ -204,6 +232,147 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     setStatus(`${t('dataAdmin.phone.extractDone', 'OCR')}: ${targets.length - failed}/${targets.length}`);
     if (failed > 0) setError(t('dataAdmin.phone.ocrSomeFailed'));
     setBusy(false);
+  };
+
+  const loadAiModels = useCallback(async () => {
+    try {
+      const list = await fetchVisionModels(aiUrl);
+      setAiModels(list);
+      setAiModel((previous) =>
+        list.some((item) => item.name === previous) ? previous : list[0]?.name ?? '',
+      );
+      setStatus(`${t('dataAdmin.phone.aiModelsLoaded')}: ${list.length}`);
+    } catch (reason) {
+      setAiModels([]);
+      setError(`${t('dataAdmin.phone.aiModelsFailed')}: ${errorMessage(reason)}`);
+    }
+  }, [aiUrl, t]);
+
+  const applySaveDir = async () => {
+    const dir = dirInput.trim();
+    if (!dir) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await adminCall<unknown>(dataApi, 'phone', 'setSaveDir', { dir });
+      setStatus(`${t('dataAdmin.phone.saveDirSet')}: ${pickText(result, 'saveDir', 'dir') || dir}`);
+      await loadState();
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.saveDirFail')}: ${errorMessage(reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 大模型批量文字攫取：原图逐张识别，结果即时写进课程 content JSON，中断后可续跑。 */
+  const runAiOcr = async () => {
+    if (aiRunning || busy) return;
+    if (!aiModel) {
+      setError(t('dataAdmin.phone.aiNoModel'));
+      return;
+    }
+    const targets = selectedFiles.filter((file) => IMAGE_RE.test(file.name));
+    if (targets.length === 0) {
+      setError(t('dataAdmin.phone.noImageSelected') ?? t('dataAdmin.phone.empty'));
+      return;
+    }
+
+    const rawBase = dirPath.split(/[\\/]/).filter(Boolean).pop() || 'ocr';
+    const dirBase = rawBase === '.' || !/^[\w\u4e00-\u9fa5.-]+$/.test(rawBase) ? 'ocr' : rawBase;
+    const bookTitle = chapters.find((chapter) => chapter.contentLink === currentBook)?.name || dirBase;
+    const isBook = Boolean(currentBook);
+    const targetFile = currentBook || `${dirBase}.json`;
+    const readTarget = () =>
+      adminCall<unknown>(
+        dataApi,
+        'phone',
+        'readBookFile',
+        isBook ? { kind: 'content', link: currentBook } : { file: targetFile },
+      );
+    const writeTarget = (json: string) =>
+      adminCall<unknown>(
+        dataApi,
+        'phone',
+        isBook ? 'writeBookFile' : 'saveJson',
+        isBook ? { kind: 'content', link: currentBook, json } : { file: targetFile, json },
+      );
+
+    setAiRunning(true);
+    setError('');
+    setOcrText('');
+    let json = contentJson;
+    try {
+      const result = await readTarget();
+      json = pickText(result, 'json', 'content', 'text');
+    } catch {
+      json = '';
+    }
+    setContentJson(json);
+    const done = collectDoneImages(json);
+    const pending = targets.filter((file) => !done.has(file.name));
+    const skipped = targets.length - pending.length;
+
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    setProgress({ done: 0, total: pending.length });
+    const log: string[] = [];
+    let succeeded = 0;
+    let failed = 0;
+    let emptyCount = 0;
+    let stopped = false;
+
+    for (let index = 0; index < pending.length; index += 1) {
+      if (controller.signal.aborted) {
+        stopped = true;
+        break;
+      }
+      const file = pending[index];
+      setStatus(`${t('dataAdmin.phone.aiBusy')}: ${index + 1}/${pending.length} · ${file.name}`);
+      try {
+        const raw = await adminCall<unknown>(dataApi, 'phone', 'readImage', { file: file.file });
+        const encoded = imageBase64(dataUrlFrom(raw));
+        if (!encoded) throw new Error('ollama.badImage');
+        const result = await transcribeImage(aiUrl, aiModel, encoded, controller.signal);
+        const items: BookItem[] = [
+          { title: { zh: '', en: '' }, content: { zh: result.text, en: '', imageLink: file.name } },
+        ];
+        json = appendBookItems(json, items, bookTitle);
+        await writeTarget(json);
+        setContentJson(json);
+        if (result.empty) {
+          emptyCount += 1;
+          log.push(`${file.name}: ${t('dataAdmin.phone.aiNoText')}`);
+        } else {
+          succeeded += 1;
+        }
+      } catch (reason) {
+        if (controller.signal.aborted) {
+          stopped = true;
+          break;
+        }
+        failed += 1;
+        log.push(`${file.name}: ${errorMessage(reason)}`);
+      }
+      setProgress({ done: index + 1, total: pending.length });
+    }
+
+    aiAbortRef.current = null;
+    setAiRunning(false);
+    setOcrText(log.join('\n'));
+    setSavedFile(targetFile);
+    setStatus(
+      `${t('dataAdmin.phone.aiDone')}: ${succeeded}/${pending.length}` +
+        ` · ${t('dataAdmin.phone.aiSkipped')}: ${skipped}` +
+        (failed ? ` · ${t('dataAdmin.phone.aiFailed')}: ${failed}` : '') +
+        (emptyCount ? ` · ${t('dataAdmin.phone.aiNoText')}: ${emptyCount}` : '') +
+        (stopped ? ` · ${t('dataAdmin.phone.aiStopped')}` : ''),
+    );
+    if (failed) setError(t('dataAdmin.phone.ocrSomeFailed'));
+  };
+
+  const stopAiOcr = () => {
+    aiAbortRef.current?.abort();
+    setStatus(t('dataAdmin.phone.aiStopped'));
   };
 
   const saveJson = async () => {
@@ -297,16 +466,34 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={toolbarStyle}>
               <input style={{ ...inputStyle, flex: 1 }} placeholder={t('dataAdmin.phone.saveDir', 'Directory')} value={dirInput} onChange={(event) => setDirInput(event.target.value)} />
+              <StyledButton onClick={() => void applySaveDir()} disabled={busy || aiRunning}>{t('dataAdmin.phone.setSaveDir')}</StyledButton>
               <StyledButton onClick={() => void loadDirFn(dirInput)}>{t('dataAdmin.phone.refresh', '刷新')}</StyledButton>
               <StyledButton onClick={() => void openPath(dirPath)}>{t('dataAdmin.phone.openFolder', '打开目录')}</StyledButton>
             </div>
             <div style={toolbarStyle}>
+              <span style={mutedStyle}>{t('dataAdmin.phone.aiModel')}</span>
+              <Select
+                value={aiModel}
+                options={aiModels.map((item) => ({ value: item.name, label: item.name }))}
+                onChange={setAiModel}
+                style={{ width: 180 }}
+              />
+              <StyledButton onClick={() => void loadAiModels()} disabled={aiRunning}>{t('dataAdmin.phone.aiRefreshModels')}</StyledButton>
+              <StyledButton variant="primary" onClick={() => void runAiOcr()} disabled={busy || aiRunning || !aiModel || selectedKeys.length === 0}>{t('dataAdmin.phone.aiExtract')}</StyledButton>
+              {aiRunning && <StyledButton onClick={stopAiOcr}>{t('dataAdmin.phone.aiStop')}</StyledButton>}
+            </div>
+            <div style={toolbarStyle}>
+              <span style={mutedStyle}>{t('dataAdmin.phone.aiUrl')}</span>
+              <input style={{ ...inputStyle, flex: 1 }} value={aiUrl} onChange={(event) => setAiUrl(event.target.value)} />
+            </div>
+            <div style={toolbarStyle}>
               <SelectAllButton label={t('dataAdmin.phone.extract', 'OCR')} checked={selectedKeys.length === files.length && files.length > 0} onChange={(checked) => setSelectedKeys(checked ? files.map((file) => file.file) : [])} />
               <Select value={ocrLang} options={OCR_LANGS} onChange={setOcrLang} style={{ width: 160 }} />
-              <StyledButton variant="primary" onClick={() => void doOcr()} disabled={busy || selectedKeys.length === 0}>{t('dataAdmin.phone.extract', 'OCR')}</StyledButton>
+              <StyledButton onClick={() => void doOcr()} disabled={busy || aiRunning || selectedKeys.length === 0}>{t('dataAdmin.phone.extract', 'OCR')}</StyledButton>
             </div>
-            <div style={mutedStyle}>{t('dataAdmin.phone.ocrNote')}</div>
-            {progress.total > 0 && <ProgressLine done={progress.done} total={progress.total} text={t('dataAdmin.phone.extractBusy', 'OCR')} />}
+            <div style={mutedStyle}>{t('dataAdmin.phone.aiNote')}</div>
+            {!aiModels.length && <div style={mutedStyle}>{t('dataAdmin.phone.aiNoModel')}</div>}
+            {progress.total > 0 && <ProgressLine done={progress.done} total={progress.total} text={aiRunning ? t('dataAdmin.phone.aiBusy') : t('dataAdmin.phone.extractBusy', 'OCR')} />}
             <DataTable columns={fileColumns} rows={files} rowKey={(file) => file.file} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} empty={t('dataAdmin.phone.emptyDir', 'No files')} />
           </div>
           <div style={{ width: 420, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>

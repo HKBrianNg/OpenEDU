@@ -4,7 +4,9 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  accessSync,
   closeSync,
+  constants,
   existsSync,
   mkdirSync,
   openSync,
@@ -1582,6 +1584,15 @@ function ocrLangOf(value: unknown): string {
   return /^(chi_sim|chi_tra|eng)(\+(chi_sim|chi_tra|eng))*$/.test(lang) ? lang : 'eng';
 }
 
+/** 课程库 content 文件：UI 传的 contentLink 通常是纯文件名，需补上 books/content/ 前缀。 */
+function phoneBookFile(ctx: ModuleRequestContext, params: Params): string {
+  const link = str(params, ['file', 'rel', 'link']);
+  if (params.kind === 'content' && !/[/\\]/.test(link) && /^[\w\u4e00-\u9fa5.-]+\.json$/i.test(link)) {
+    return phoneResolve(ctx, `books/content/${link}`);
+  }
+  return phoneResolve(ctx, link);
+}
+
 async function handlePhone(
   action: string,
   params: Params,
@@ -1630,14 +1641,31 @@ async function handlePhone(
       return { dir: relOf(saveDir, target) || '.', entries, files: entries.filter((item) => !item.isDir) };
     }
 
+    case 'setSaveDir': {
+      const raw = str(params, ['dir', 'path', 'saveDir']);
+      if (!raw || !isAbsolute(raw)) throw new Error('invalidDir');
+      const target = resolve(raw);
+      if (!existsSync(target) || !statSync(target).isDirectory()) throw new Error('dirMissing');
+      accessSync(target, constants.W_OK);
+      const config = join(userDataDir(), 'phone-save-dir.txt');
+      mkdirSync(dirname(config), { recursive: true });
+      writeFileSync(config, target, 'utf8');
+      return { saveDir: target, dir: target };
+    }
+
+    case 'readImage': {
+      const file = phoneResolve(ctx, str(params, ['file', 'rel']));
+      return { dataUrl: dataUrlOfFile(file, MAX_IMAGE) };
+    }
+
     case 'readBookFile': {
-      const file = phoneResolve(ctx, str(params, ['file', 'rel', 'link']));
+      const file = phoneBookFile(ctx, params);
       const result = readTextCapped(file, ctx);
       return { ...result, json: result.text };
     }
 
     case 'writeBookFile': {
-      const file = phoneResolve(ctx, str(params, ['file', 'rel', 'link']));
+      const file = phoneBookFile(ctx, params);
       const text = String(pick(params, ['text', 'data', 'json']) ?? '');
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, text, 'utf8');

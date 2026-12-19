@@ -1,8 +1,8 @@
 import { ipcMain, dialog, app, BrowserWindow, shell } from "electron";
-import path, { resolve, extname, join, dirname, basename, relative, isAbsolute } from "node:path";
+import path, { resolve, extname, join, dirname, isAbsolute, basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto, { randomUUID } from "node:crypto";
-import fs, { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, rmSync, readFileSync, openSync, readSync, closeSync } from "node:fs";
+import fs, { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, accessSync, constants, rmSync, readFileSync, openSync, readSync, closeSync } from "node:fs";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -1816,6 +1816,13 @@ function ocrLangOf(value) {
   const lang = String(value ?? "eng").trim();
   return /^(chi_sim|chi_tra|eng)(\+(chi_sim|chi_tra|eng))*$/.test(lang) ? lang : "eng";
 }
+function phoneBookFile(ctx, params) {
+  const link = str(params, ["file", "rel", "link"]);
+  if (params.kind === "content" && !/[/\\]/.test(link) && /^[\w\u4e00-\u9fa5.-]+\.json$/i.test(link)) {
+    return phoneResolve(ctx, `books/content/${link}`);
+  }
+  return phoneResolve(ctx, link);
+}
 async function handlePhone(action, params, ctx) {
   switch (action) {
     case "state":
@@ -1856,13 +1863,28 @@ async function handlePhone(action, params, ctx) {
       entries.sort((a, b) => Number(b.isDir) - Number(a.isDir) || b.mtime - a.mtime);
       return { dir: relOf(saveDir, target) || ".", entries, files: entries.filter((item) => !item.isDir) };
     }
+    case "setSaveDir": {
+      const raw = str(params, ["dir", "path", "saveDir"]);
+      if (!raw || !isAbsolute(raw)) throw new Error("invalidDir");
+      const target = resolve(raw);
+      if (!existsSync(target) || !statSync(target).isDirectory()) throw new Error("dirMissing");
+      accessSync(target, constants.W_OK);
+      const config = join(userDataDir(), "phone-save-dir.txt");
+      mkdirSync(dirname(config), { recursive: true });
+      writeFileSync(config, target, "utf8");
+      return { saveDir: target, dir: target };
+    }
+    case "readImage": {
+      const file = phoneResolve(ctx, str(params, ["file", "rel"]));
+      return { dataUrl: dataUrlOfFile(file, MAX_IMAGE) };
+    }
     case "readBookFile": {
-      const file = phoneResolve(ctx, str(params, ["file", "rel", "link"]));
+      const file = phoneBookFile(ctx, params);
       const result = readTextCapped(file, ctx);
       return { ...result, json: result.text };
     }
     case "writeBookFile": {
-      const file = phoneResolve(ctx, str(params, ["file", "rel", "link"]));
+      const file = phoneBookFile(ctx, params);
       const text = String(pick(params, ["text", "data", "json"]) ?? "");
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, text, "utf8");

@@ -9,12 +9,18 @@ import {
   fetchModels,
   fetchRunning,
   formatSize,
+  pullModel,
   startModel,
   stopModel,
   streamChat,
   type ChatMessagePayload,
   type ModelInfo,
 } from './api';
+import {
+  fetchRecommendedModels,
+  localizedText,
+  type RecommendedModel,
+} from './recommendedModels';
 import {
   clearQuickPrompts,
   defaultQuickPrompts,
@@ -30,6 +36,7 @@ export interface OllamaChatPageProps {
   t: Translate;
   locale: PluginLocale;
   promptUrl: string | null;
+  modelsUrl: string | null;
 }
 
 interface ChatMessage {
@@ -81,6 +88,12 @@ function preferredModel(list: ModelInfo[]): string {
   return best?.name ?? list[0]?.name ?? '';
 }
 
+function langLabel(code: string, t: Translate): string {
+  const key = `ollama.models.lang.${code}`;
+  const value = t(key);
+  return value === key ? code : value;
+}
+
 function describeError(cause: unknown, t: Translate): string {
   const text = cause instanceof Error ? cause.message : String(cause ?? '');
   if (/^HTTP \d+/.test(text)) return `${t('ollama.error.http')} (${text})`;
@@ -91,7 +104,7 @@ function describeError(cause: unknown, t: Translate): string {
   return `${t('ollama.error.connection')}${hint}`;
 }
 
-export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
+export function OllamaChatPage({ t, locale, promptUrl, modelsUrl }: OllamaChatPageProps) {
   const [baseUrl, setBaseUrl] = useState(() => readSetting(BASE_URL_KEY, DEFAULT_BASE_URL));
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [running, setRunning] = useState<string[]>([]);
@@ -113,8 +126,14 @@ export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
   const [promptFromFile, setPromptFromFile] = useState(false);
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [recommended, setRecommended] = useState<RecommendedModel[]>([]);
+  const [showModels, setShowModels] = useState(false);
+  const [pulling, setPulling] = useState<string | null>(null);
+  const [pullStatus, setPullStatus] = useState('');
+  const [pullError, setPullError] = useState('');
 
   const abortRef = useRef<AbortController | null>(null);
+  const pullAbortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draftRef = useRef<HTMLInputElement | null>(null);
@@ -138,6 +157,17 @@ export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
       cancelled = true;
     };
   }, [promptUrl, locale]);
+
+  // 可选模型清单同样维护在内容仓库，插件只展示，不内置推荐。
+  useEffect(() => {
+    let cancelled = false;
+    void fetchRecommendedModels(modelsUrl).then((list) => {
+      if (!cancelled) setRecommended(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [modelsUrl]);
 
   const refresh = useCallback(async () => {
     try {
@@ -178,6 +208,7 @@ export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      pullAbortRef.current?.abort();
     },
     [],
   );
@@ -323,6 +354,42 @@ export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
     draftRef.current?.focus();
   };
 
+  const chooseRecommended = (tag: string) => {
+    setActiveModel(tag);
+    setShowModels(false);
+  };
+
+  const startPull = async (tag: string) => {
+    if (pulling) return;
+    const controller = new AbortController();
+    pullAbortRef.current = controller;
+    setPulling(tag);
+    setPullStatus('');
+    setPullError('');
+    try {
+      await pullModel(
+        baseUrl,
+        tag,
+        (progress) => {
+          setPullStatus(
+            progress.total && progress.completed
+              ? `${progress.status ?? ''} ${Math.round((progress.completed / progress.total) * 100)}%`
+              : (progress.status ?? ''),
+          );
+        },
+        controller.signal,
+      );
+      await refresh();
+      setActiveModel(tag);
+    } catch (cause) {
+      if (!controller.signal.aborted) setPullError(describeError(cause, t));
+    } finally {
+      pullAbortRef.current = null;
+      setPulling(null);
+      setPullStatus('');
+    }
+  };
+
   const selectedLabel = useMemo(() => `${t('ollama.model.selected')} ${selected.length}`, [selected.length, t]);
   const activeInfo = useMemo(
     () => models.find((item) => item.name === activeModel),
@@ -388,6 +455,13 @@ export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
                 />
                 {t('ollama.model.autoRefresh')}
               </label>
+              <button
+                type="button"
+                className="ollama-btn ollama-btn--text"
+                onClick={() => setShowModels(true)}
+              >
+                📋 {t('ollama.models.open')}
+              </button>
             </div>
 
             <div className="ollama-models__batch">
@@ -681,6 +755,97 @@ export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
           </div>
         </section>
       </div>
+
+      {showModels ? (
+        <div
+          className="ollama-modal"
+          onClick={() => {
+            if (!pulling) setShowModels(false);
+          }}
+        >
+          <div className="ollama-modal__panel" onClick={(event) => event.stopPropagation()}>
+            <div className="ollama-modal__head">
+              <div>
+                <h3>{t('ollama.models.title')}</h3>
+                <p>{t('ollama.models.hint')} · AI/models.json</p>
+              </div>
+              <button type="button" className="ollama-btn" onClick={() => setShowModels(false)}>
+                ✕ {t('ollama.models.close')}
+              </button>
+            </div>
+            {pullError ? <div className="ollama-chat__error">⚠️ {pullError}</div> : null}
+            <div className="ollama-modal__list">
+              {!recommended.length ? (
+                <div className="ollama-empty">{t('ollama.models.emptyFile')}</div>
+              ) : (
+                recommended.map((item) => {
+                  const installed = models.some((model) => model.name === item.tag);
+                  const isPulling = pulling === item.tag;
+                  return (
+                    <div
+                      key={item.tag}
+                      className={`ollama-modal__item ${installed ? 'is-installed' : ''}`}
+                    >
+                      <div className="ollama-modal__top">
+                        <strong className="ollama-modal__tag">{item.tag}</strong>
+                        <span className="ollama-modal__state">
+                          {installed ? t('ollama.models.installed') : (item.size ?? '')}
+                        </span>
+                      </div>
+                      <div className="ollama-modal__label">{localizedText(item.label, locale)}</div>
+                      <div className="ollama-modal__meta">
+                        {item.ram ? (
+                          <span>
+                            {t('ollama.models.ram')} {item.ram}
+                          </span>
+                        ) : null}
+                        {item.langs?.length ? (
+                          <span>
+                            {t('ollama.models.langs')} {item.langs.map((code) => langLabel(code, t)).join(' / ')}
+                          </span>
+                        ) : null}
+                        {item.caps?.map((cap) => <span key={cap}>{cap}</span>)}
+                      </div>
+                      <p className="ollama-modal__hint">{localizedText(item.hint, locale)}</p>
+                      {isPulling && pullStatus ? (
+                        <div className="ollama-modal__progress">{pullStatus}</div>
+                      ) : null}
+                      <div className="ollama-modal__actions">
+                        {installed ? (
+                          <button
+                            type="button"
+                            className="ollama-btn ollama-btn--primary"
+                            onClick={() => chooseRecommended(item.tag)}
+                          >
+                            {t('ollama.models.choose')}
+                          </button>
+                        ) : isPulling ? (
+                          <button
+                            type="button"
+                            className="ollama-btn ollama-btn--stop"
+                            onClick={() => pullAbortRef.current?.abort()}
+                          >
+                            ■ {t('ollama.models.stopPull')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ollama-btn"
+                            disabled={Boolean(pulling)}
+                            onClick={() => void startPull(item.tag)}
+                          >
+                            ⬇ {t('ollama.models.pull')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

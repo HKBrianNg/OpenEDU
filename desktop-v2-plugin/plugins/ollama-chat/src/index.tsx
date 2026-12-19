@@ -17,6 +17,7 @@ const plugin: PluginModule = {
 
     const contentApi = ctx.getApi<ContentApi>('content-core');
     const promptUrl = contentApi?.assetUrl('AI', 'prompt.json') ?? null;
+    const modelsUrl = contentApi?.assetUrl('AI', 'models.json') ?? null;
 
     const t = createT(ctx);
     const title = t('ollama.menu.title');
@@ -32,7 +33,12 @@ const plugin: PluginModule = {
       path: ROUTE,
       title,
       component: ({ ctx: routeCtx }) => (
-        <OllamaChatPage t={createT(routeCtx)} locale={routeCtx.locale} promptUrl={promptUrl} />
+        <OllamaChatPage
+          t={createT(routeCtx)}
+          locale={routeCtx.locale}
+          promptUrl={promptUrl}
+          modelsUrl={modelsUrl}
+        />
       ),
     });
 

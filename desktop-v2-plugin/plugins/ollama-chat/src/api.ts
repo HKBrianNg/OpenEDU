@@ -1,4 +1,4 @@
-// 与本机 Ollama 服务直接对话：/api/tags、/api/ps、/api/generate（加载/卸载）、/api/chat（流式）。
+// 与本机 Ollama 服务直接对话：/api/tags、/api/ps、/api/generate（加载/卸载）、/api/pull、/api/chat（流式）。
 // 插件不经过平台 API，服务地址可由用户在界面上修改。
 
 export const DEFAULT_BASE_URL = 'http://localhost:11434';
@@ -33,6 +33,14 @@ export interface ChatChunk {
 export interface ChatMessagePayload {
   role: 'user' | 'assistant' | 'system';
   content: string;
+}
+
+export interface PullProgress {
+  status?: string;
+  digest?: string;
+  total?: number;
+  completed?: number;
+  error?: string;
 }
 
 function base(url: string): string {
@@ -71,6 +79,52 @@ export async function stopModel(url: string, model: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, keep_alive: 0, stream: false }),
   });
+}
+
+/** /api/pull 的 NDJSON 进度流：让用户从可选清单直接拉取未安装的模型。 */
+export async function pullModel(
+  url: string,
+  model: string,
+  onProgress: (progress: PullProgress) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await request(`${base(url)}/api/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, stream: true }),
+    signal,
+  });
+  const consume = (line: string) => {
+    const text = line.trim();
+    if (!text) return;
+    let chunk: PullProgress;
+    try {
+      chunk = JSON.parse(text) as PullProgress;
+    } catch {
+      return; /* 忽略不完整的 NDJSON 行 */
+    }
+    if (chunk.error) throw new Error(chunk.error);
+    onProgress(chunk);
+  };
+  if (!response.body) {
+    consume(await response.text());
+    return;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let index = buffer.indexOf('\n');
+    while (index >= 0) {
+      consume(buffer.slice(0, index));
+      buffer = buffer.slice(index + 1);
+      index = buffer.indexOf('\n');
+    }
+  }
+  consume(buffer);
 }
 
 export async function streamChat(

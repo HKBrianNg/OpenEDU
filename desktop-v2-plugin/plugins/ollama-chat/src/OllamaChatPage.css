@@ -314,6 +314,12 @@
   font-size: 11px;
   color: var(--oc-muted);
 }
+.ollama-prompts__source {
+  display: block;
+  margin-top: 3px;
+  opacity: 0.75;
+  font-size: 10px;
+}
 .ollama-prompts__list {
   display: flex;
   flex-direction: column;

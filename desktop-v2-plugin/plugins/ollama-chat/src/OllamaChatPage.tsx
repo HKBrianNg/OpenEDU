@@ -16,7 +16,10 @@ import {
   type ModelInfo,
 } from './api';
 import {
+  clearQuickPrompts,
   defaultQuickPrompts,
+  fetchPromptDefaults,
+  hasSavedQuickPrompts,
   loadQuickPrompts,
   saveQuickPrompts,
   type QuickPrompt,
@@ -26,6 +29,7 @@ import './OllamaChatPage.css';
 export interface OllamaChatPageProps {
   t: Translate;
   locale: PluginLocale;
+  promptUrl: string | null;
 }
 
 interface ChatMessage {
@@ -87,7 +91,7 @@ function describeError(cause: unknown, t: Translate): string {
   return `${t('ollama.error.connection')}${hint}`;
 }
 
-export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
+export function OllamaChatPage({ t, locale, promptUrl }: OllamaChatPageProps) {
   const [baseUrl, setBaseUrl] = useState(() => readSetting(BASE_URL_KEY, DEFAULT_BASE_URL));
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [running, setRunning] = useState<string[]>([]);
@@ -103,6 +107,10 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
   // 默认让思考进折叠区：qwen3 这类模型关掉 think 时反而把推理独白写进正文。
   const [think, setThink] = useState(() => readSetting(THINK_KEY, '') !== '0');
   const [prompts, setPrompts] = useState<QuickPrompt[]>(() => loadQuickPrompts(locale));
+  const [promptDefaults, setPromptDefaults] = useState<string[]>(
+    () => defaultQuickPrompts(locale).map((item) => item.text),
+  );
+  const [promptFromFile, setPromptFromFile] = useState(false);
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -114,6 +122,22 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
   useEffect(() => writeSetting(BASE_URL_KEY, baseUrl), [baseUrl]);
   useEffect(() => writeSetting(CHAT_MODEL_KEY, activeModel), [activeModel]);
   useEffect(() => writeSetting(THINK_KEY, think ? '1' : '0'), [think]);
+
+  // 默认清单维护在内容仓库 AI/prompt.json；用户改过之后保留本机覆盖，不再被远端覆盖。
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPromptDefaults(promptUrl, locale).then(({ texts, fromFile }) => {
+      if (cancelled) return;
+      setPromptDefaults(texts);
+      setPromptFromFile(fromFile);
+      if (!hasSavedQuickPrompts()) {
+        setPrompts(texts.map((text) => ({ id: uid(), text })));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [promptUrl, locale]);
 
   const refresh = useCallback(async () => {
     try {
@@ -457,12 +481,22 @@ export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
               <button
                 type="button"
                 className="ollama-btn ollama-btn--text"
-                onClick={() => commitPrompts(defaultQuickPrompts(locale))}
+                onClick={() => {
+                  clearQuickPrompts();
+                  setPrompts(promptDefaults.map((text) => ({ id: uid(), text })));
+                }}
               >
                 {t('ollama.prompts.reset')}
               </button>
             </div>
-            <p className="ollama-prompts__hint">{t('ollama.prompts.hint')}</p>
+            <p className="ollama-prompts__hint">
+              {t('ollama.prompts.hint')}
+              <span className="ollama-prompts__source">
+                {promptFromFile
+                  ? t('ollama.prompts.source')
+                  : t('ollama.prompts.sourceBuiltin')}
+              </span>
+            </p>
             {!prompts.length ? <div className="ollama-empty">{t('ollama.prompts.empty')}</div> : null}
             <div className="ollama-prompts__list">
               {prompts.map((item) => (

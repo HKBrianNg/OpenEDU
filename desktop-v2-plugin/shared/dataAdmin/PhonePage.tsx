@@ -14,7 +14,7 @@ import {
   renderEditableText,
   transcribeImage,
   writeSetting,
-  type BookItem,
+  type OcrItem,
   type VisionModel,
 } from './phoneAi';
 import { StyledButton } from './ui';
@@ -45,12 +45,47 @@ function dataUrlFrom(value: unknown): string {
   return pickText(value, 'dataUrl', 'dataURL', 'url') || pickText(nested, 'dataUrl', 'dataURL', 'url');
 }
 
+/** 结果档名只允许单档名，并固定带 .json；与后端 phoneTmpFile 的清洗规则一致。 */
+function normalizeJsonName(value: string): string {
+  const raw = value.split(/[\\/]/).pop() ?? '';
+  const cleaned = raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 180) || 'ocr';
+  return /\.json$/i.test(cleaned) ? cleaned : `${cleaned}.json`;
+}
+
+/** getThumb 回传的是原图；先在 canvas 缩小再存状态，避免几十张大图同时解码导致部分预览空白。 */
+function shrinkThumb(dataUrl: string, size = 168): Promise<string> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const scale = Math.min(1, size / Math.max(image.naturalWidth, image.naturalHeight));
+        const width = Math.max(1, Math.round(image.naturalWidth * scale));
+        const height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        if (!context) return resolve(dataUrl);
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, width, height);
+        context.drawImage(image, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    image.onerror = () => resolve('');
+    image.src = dataUrl;
+  });
+}
+
 export function PhonePage({ dataApi, t }: AdminPageProps) {
   const [dirPath, setDirPath] = useState('');
   const [dirInput, setDirInput] = useState('');
   const [files, setFiles] = useState<PhoneFileEntry[]>([]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const thumbRequested = useRef<Set<string>>(new Set());
+  const [thumbRetry, setThumbRetry] = useState(0);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [contentJson, setContentJson] = useState('');
   const [editableText, setEditableText] = useState('');
@@ -58,6 +93,7 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [savedFile, setSavedFile] = useState('');
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomImage, setZoomImage] = useState<{ name: string; src: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -65,14 +101,36 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   const [aiModel, setAiModel] = useState(() => readSetting(AI_MODEL_KEY, ''));
   const [aiUrl, setAiUrl] = useState(() => readSetting(AI_URL_KEY, DEFAULT_OLLAMA_URL));
   const [aiRunning, setAiRunning] = useState(false);
+  const [resultFile, setResultFile] = useState('ocr.json');
+  const [resultDraft, setResultDraft] = useState('ocr.json');
+  const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
+  const [nameSort, setNameSort] = useState<'none' | 'asc' | 'desc'>('none');
+  const resultTouched = useRef(false);
   const aiAbortRef = useRef<AbortController | null>(null);
 
-  /** 结果文件按图片目录取名，固定落在 openEDU/tmp。 */
-  const targetFile = useMemo(() => {
+  /** 默认按图片目录取名，固定落在 openEDU/tmp；用户可自行改档名。 */
+  const defaultFile = useMemo(() => {
     const rawBase = dirPath.split(/[\\/]/).filter(Boolean).pop() || 'ocr';
     const base = rawBase === '.' || !/^[\w\u4e00-\u9fa5.-]+$/.test(rawBase) ? 'ocr' : rawBase;
-    return `${base}.json`;
+    return normalizeJsonName(base);
   }, [dirPath]);
+  const targetFile = resultFile;
+
+  useEffect(() => {
+    if (resultTouched.current) return;
+    setResultDraft(defaultFile);
+    setResultFile(defaultFile);
+  }, [defaultFile]);
+
+  useEffect(() => setRenameDrafts({}), [files]);
+
+  /** 输入档名要按下套用/Enter/离开输入框才生效，避免每敲一个字就重读结果。 */
+  const commitResultName = useCallback(() => {
+    const next = normalizeJsonName(resultDraft);
+    setResultDraft(next);
+    setResultFile((previous) => (previous === next ? previous : next));
+    return next;
+  }, [resultDraft]);
 
   const loadState = useCallback(async () => {
     setError('');
@@ -150,22 +208,49 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
 
   useEffect(() => {
     let alive = true;
-    void (async () => {
-      for (const file of files) {
-        if (!IMAGE_RE.test(file.name) || thumbRequested.current.has(file.file)) continue;
+    // 小并发而非逐张串行；失败或中断都把 key 放回可重试状态，不会卡成永久空白。
+    const queue = files.filter((file) => IMAGE_RE.test(file.name) && !thumbRequested.current.has(file.file));
+    let cursor = 0;
+    const worker = async () => {
+      while (alive && cursor < queue.length) {
+        const file = queue[cursor++];
         thumbRequested.current.add(file.file);
         try {
           const raw = await adminCall<unknown>(dataApi, 'phone', 'getThumb', { file: file.file });
-          if (alive) setThumbs((previous) => ({ ...previous, [file.file]: dataUrlFrom(raw) }));
+          const original = dataUrlFrom(raw);
+          const url = original ? await shrinkThumb(original) : '';
+          if (!alive) {
+            thumbRequested.current.delete(file.file);
+            return;
+          }
+          if (!url) thumbRequested.current.delete(file.file);
+          setThumbs((previous) => ({ ...previous, [file.file]: url }));
         } catch {
-          if (alive) setThumbs((previous) => ({ ...previous, [file.file]: '' }));
+          thumbRequested.current.delete(file.file);
+          if (!alive) return;
+          setThumbs((previous) => ({ ...previous, [file.file]: '' }));
         }
       }
-    })();
+    };
+    void Promise.all(Array.from({ length: Math.min(3, queue.length) }, () => worker()));
     return () => { alive = false; };
-  }, [files, dataApi]);
+  }, [files, dataApi, thumbRetry]);
 
-  const selectedFiles = useMemo(() => files.filter((file) => selectedKeys.includes(file.file)), [files, selectedKeys]);
+  const reloadThumbs = () => {
+    thumbRequested.current = new Set();
+    setThumbs({});
+    setThumbRetry((value) => value + 1);
+  };
+
+  /** 名称排序同时决定表格顺序与 AI 逐张识别顺序。 */
+  const sortedFiles = useMemo(() => {
+    if (nameSort === 'none') return files;
+    const sorted = [...files].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+    );
+    return nameSort === 'desc' ? sorted.reverse() : sorted;
+  }, [files, nameSort]);
+  const selectedFiles = useMemo(() => sortedFiles.filter((file) => selectedKeys.includes(file.file)), [sortedFiles, selectedKeys]);
 
   const applySaveDir = async () => {
     const dir = dirInput.trim();
@@ -196,10 +281,11 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
       return;
     }
 
-    const bookTitle = targetFile.replace(/\.json$/i, '');
-    const readTarget = () => adminCall<unknown>(dataApi, 'phone', 'readJson', { file: targetFile });
+    const outputFile = commitResultName();
+    const bookTitle = outputFile.replace(/\.json$/i, '');
+    const readTarget = () => adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
     const writeTarget = (json: string) =>
-      adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: targetFile, json });
+      adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json });
 
     setAiRunning(true);
     setError('');
@@ -238,9 +324,7 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
         const encoded = imageBase64(dataUrlFrom(raw));
         if (!encoded) throw new Error('ollama.badImage');
         const result = await transcribeImage(aiUrl, aiModel, encoded, controller.signal);
-        const items: BookItem[] = [
-          { title: { zh: '', en: '' }, content: { zh: result.text, en: '', imageLink: file.name } },
-        ];
+        const items: OcrItem[] = [{ filename: file.name, content: result.text }];
         json = appendBookItems(json, items, bookTitle);
         await writeTarget(json);
         setContentJson(json);
@@ -265,7 +349,7 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     aiAbortRef.current = null;
     setAiRunning(false);
     setLogText(log.join('\n'));
-    setSavedFile(`tmp/${targetFile}`);
+    setSavedFile(`tmp/${outputFile}`);
     setStatus(
       `${t('dataAdmin.phone.aiDone')}: ${succeeded}/${pending.length}` +
         ` · ${t('dataAdmin.phone.aiSkipped')}: ${skipped}` +
@@ -287,9 +371,10 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     setError('');
     try {
       const applied = applyEditableText(contentJson, editableText);
-      const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: targetFile, json: applied.json });
+      const outputFile = commitResultName();
+      const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: applied.json });
       setContentJson(applied.json);
-      const file = pickText(result, 'file', 'path') || `tmp/${targetFile}`;
+      const file = pickText(result, 'file', 'path') || `tmp/${outputFile}`;
       setSavedFile(file);
       setStatus(
         `${t('dataAdmin.phone.jsonSaved', 'Saved')}: ${file}` +
@@ -303,14 +388,82 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     }
   };
 
-  const openPath = async (path: string) => {
-    if (!path) return;
+  /** 改图片档名时一并更新结果 JSON 的 imageLink，避免续跑重复识别。 */
+  const renameImage = async (file: PhoneFileEntry) => {
+    if (aiRunning || busy) return;
+    const name = (renameDrafts[file.file] ?? file.name).trim();
+    if (!name || name === file.name) return;
+    setBusy(true);
+    setError('');
     try {
-      const result = await adminCall<unknown>(dataApi, 'phone', 'showFile', { path, file: path });
-      const detail = pickText(result, 'message');
-      setStatus(`${pickText(result, 'path', 'file') || path}${detail ? ` · ${detail}` : ''} · ${t('dataAdmin.phone.openDevOnly')}`);
+      const result = await adminCall<unknown>(dataApi, 'phone', 'renameFile', {
+        file: file.file,
+        name,
+        jsonFile: targetFile,
+      });
+      const nextName = pickText(result, 'name') || name;
+      const nextFile = pickText(result, 'file') || file.file;
+      thumbRequested.current.delete(file.file);
+      setThumbs((previous) => {
+        const next = { ...previous };
+        delete next[file.file];
+        return next;
+      });
+      setSelectedKeys((previous) => previous.map((key) => (key === file.file ? nextFile : key)));
+      setRenameDrafts((previous) => {
+        const next = { ...previous };
+        delete next[file.file];
+        return next;
+      });
+      if (asRecord(result).jsonUpdated === true) await loadResult();
+      await loadDirFn(dirInput);
+      setStatus(`${t('dataAdmin.phone.renameDone', 'Renamed')}: ${file.name} → ${nextName}`);
     } catch (reason) {
-      setError(`${t('dataAdmin.phone.openFolder', 'Open failed')}: ${errorMessage(reason)}`);
+      setError(`${t('dataAdmin.phone.renameFailed', 'Rename failed')}: ${errorMessage(reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 删除保存目录里的档案，并清掉对应的缩图、勾选与改名草稿。 */
+  const deleteFile = async (file: PhoneFileEntry) => {
+    if (aiRunning || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await adminCall<unknown>(dataApi, 'phone', 'deleteFile', { file: file.file });
+      thumbRequested.current.delete(file.file);
+      setThumbs((previous) => {
+        const next = { ...previous };
+        delete next[file.file];
+        return next;
+      });
+      setSelectedKeys((previous) => previous.filter((key) => key !== file.file));
+      setRenameDrafts((previous) => {
+        const next = { ...previous };
+        delete next[file.file];
+        return next;
+      });
+      if (zoomImage?.name === file.name) setZoomImage(null);
+      await loadDirFn(dirInput);
+      setStatus(`${t('dataAdmin.phone.deleteDone', 'Deleted')}: ${file.name}`);
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.deleteFailed', 'Delete failed')}: ${errorMessage(reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 点缩图时重新取原图，避免为了大图在状态里常驻几十张高分辨率图片。 */
+  const openImage = async (file: PhoneFileEntry) => {
+    setError('');
+    try {
+      const raw = await adminCall<unknown>(dataApi, 'phone', 'getThumb', { file: file.file });
+      const src = dataUrlFrom(raw);
+      if (!src) throw new Error('emptyThumb');
+      setZoomImage({ name: file.name, src });
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.previewFail')}: ${errorMessage(reason)}`);
     }
   };
 
@@ -318,12 +471,50 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     {
       key: 'thumb',
       title: t('dataAdmin.phone.preview', '预览'),
-      width: 56,
+      width: 100,
       render: (file) => thumbs[file.file]
-        ? <img src={thumbs[file.file]} alt={file.name} style={{ width: 42, height: 42, objectFit: 'cover', borderRadius: 4 }} />
+        ? <img
+            src={thumbs[file.file]}
+            alt={file.name}
+            title={t('dataAdmin.phone.zoomImage', '放大预览')}
+            style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 6, cursor: 'pointer' }}
+            onClick={() => void openImage(file)}
+            onError={() => {
+              thumbRequested.current.delete(file.file);
+              setThumbs((previous) => ({ ...previous, [file.file]: '' }));
+            }}
+          />
         : <span style={mutedStyle}>📄</span>,
     },
-    { key: 'name', title: t('dataAdmin.phone.colName', '名称'), render: (file) => file.name },
+    {
+      key: 'name',
+      title: t('dataAdmin.phone.colName', '名称'),
+      render: (file) => {
+        const draft = renameDrafts[file.file] ?? file.name;
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              aria-label={`${t('dataAdmin.phone.rename', 'Rename')} ${file.name}`}
+              style={{ ...inputStyle, flex: 1, minWidth: 100 }}
+              value={draft}
+              disabled={aiRunning}
+              onChange={(event) => setRenameDrafts((previous) => ({ ...previous, [file.file]: event.target.value }))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void renameImage(file);
+                if (event.key === 'Escape') setRenameDrafts((previous) => {
+                  const next = { ...previous };
+                  delete next[file.file];
+                  return next;
+                });
+              }}
+            />
+            <StyledButton disabled={busy || aiRunning} onClick={() => void deleteFile(file)}>
+              {t('dataAdmin.phone.delete', '删除')}
+            </StyledButton>
+          </div>
+        );
+      },
+    },
     { key: 'size', title: t('dataAdmin.phone.colSize', '大小'), width: 80, render: (file) => formatSize(file.size) },
     { key: 'at', title: t('dataAdmin.phone.colTime', '时间'), width: 140, render: (file) => file.mtime ? new Date(file.mtime).toLocaleString() : '—' },
   ];
@@ -336,7 +527,7 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
               <input style={{ ...inputStyle, flex: 1 }} placeholder={t('dataAdmin.phone.saveDir', 'Directory')} value={dirInput} onChange={(event) => setDirInput(event.target.value)} />
               <StyledButton onClick={() => void applySaveDir()} disabled={busy || aiRunning}>{t('dataAdmin.phone.setSaveDir')}</StyledButton>
               <StyledButton onClick={() => void loadDirFn(dirInput)}>{t('dataAdmin.phone.refresh', '刷新')}</StyledButton>
-              <StyledButton onClick={() => void openPath(dirPath)}>{t('dataAdmin.phone.openFolder', '打开目录')}</StyledButton>
+              <StyledButton onClick={reloadThumbs} disabled={aiRunning}>{t('dataAdmin.phone.reloadThumbs', '重抓预览')}</StyledButton>
             </div>
             <div style={toolbarStyle}>
               <span style={mutedStyle}>{t('dataAdmin.phone.aiModel')}</span>
@@ -355,14 +546,42 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
               <input style={{ ...inputStyle, flex: 1 }} value={aiUrl} onChange={(event) => setAiUrl(event.target.value)} />
             </div>
             <div style={toolbarStyle}>
-              <SelectAllButton label={t('dataAdmin.phone.aiSelectAll')} checked={selectedKeys.length === files.length && files.length > 0} onChange={(checked) => setSelectedKeys(checked ? files.map((file) => file.file) : [])} />
+              <SelectAllButton label={t('dataAdmin.phone.aiSelectAll')} checked={selectedKeys.length === files.length && files.length > 0} onChange={(checked) => setSelectedKeys(checked ? sortedFiles.map((file) => file.file) : [])} />
+              <StyledButton onClick={() => setNameSort((previous) => (previous === 'none' ? 'asc' : previous === 'asc' ? 'desc' : 'none'))}>
+                {nameSort === 'asc'
+                  ? t('dataAdmin.phone.sortNameAsc', '名称 ↑')
+                  : nameSort === 'desc'
+                    ? t('dataAdmin.phone.sortNameDesc', '名称 ↓')
+                    : t('dataAdmin.phone.sortName', '按名称排序')}
+              </StyledButton>
             </div>
             <div style={mutedStyle}>{t('dataAdmin.phone.aiNote')}</div>
             {!aiModels.length && <div style={mutedStyle}>{t('dataAdmin.phone.aiNoModel')}</div>}
             {progress.total > 0 && <ProgressLine done={progress.done} total={progress.total} text={t('dataAdmin.phone.aiBusy')} />}
-            <DataTable columns={fileColumns} rows={files} rowKey={(file) => file.file} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} empty={t('dataAdmin.phone.emptyDir', 'No files')} />
+            <DataTable columns={fileColumns} rows={sortedFiles} rowKey={(file) => file.file} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} empty={t('dataAdmin.phone.emptyDir', 'No files')} />
           </div>
           <div style={{ width: 420, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
+            <div style={toolbarStyle}>
+              <span style={mutedStyle}>openEDU/tmp/</span>
+              <input
+                aria-label={t('dataAdmin.phone.resultFile', 'Result file')}
+                style={{ ...inputStyle, flex: 1 }}
+                value={resultDraft}
+                disabled={aiRunning}
+                onChange={(event) => {
+                  resultTouched.current = true;
+                  setResultDraft(event.target.value);
+                }}
+                onBlur={() => { commitResultName(); }}
+                onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+              />
+              <StyledButton
+                disabled={aiRunning || normalizeJsonName(resultDraft) === targetFile}
+                onClick={() => { commitResultName(); }}
+              >
+                {t('dataAdmin.phone.resultFileApply', 'Apply name')}
+              </StyledButton>
+            </div>
             <div style={mutedStyle}>{t('dataAdmin.phone.aiResultTitle')} · openEDU/tmp/{targetFile}</div>
             <textarea style={{ ...textareaStyle, flex: 1, minHeight: 180, resize: 'none' }} value={editableText} onChange={(event) => setEditableText(event.target.value)} />
             <div style={toolbarStyle}>
@@ -375,6 +594,17 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
             {logText && <textarea readOnly style={{ ...textareaStyle, height: 100 }} value={logText} />}
           </div>
         </div>
+      {zoomImage && (
+        <Modal title={zoomImage.name} onClose={() => setZoomImage(null)} width={1100}>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 200 }}>
+            <img
+              src={zoomImage.src}
+              alt={zoomImage.name}
+              style={{ maxWidth: '100%', maxHeight: '76vh', objectFit: 'contain', borderRadius: 6 }}
+            />
+          </div>
+        </Modal>
+      )}
       {zoomOpen && (
         <Modal title={t('dataAdmin.phone.zoomEdit', '放大编辑')} onClose={() => setZoomOpen(false)} width={960}>
           <textarea style={{ ...textareaStyle, width: '100%', minHeight: 480 }} value={editableText} onChange={(event) => setEditableText(event.target.value)} />

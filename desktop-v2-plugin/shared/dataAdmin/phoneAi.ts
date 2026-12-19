@@ -21,9 +21,10 @@ export interface VisionModel {
   size: number;
 }
 
-export interface BookItem {
-  title: { zh: string; en: string };
-  content: { zh: string; en: string; imageLink?: string };
+/** 每张图一个条目：filename 是图片档名，content 是逐字转写出的文字。 */
+export interface OcrItem {
+  filename: string;
+  content: string;
 }
 
 interface BookChapter {
@@ -31,7 +32,7 @@ interface BookChapter {
   imageLink?: string;
   description?: string;
   descriptionEn?: string;
-  content?: BookItem[];
+  content?: unknown[];
 }
 
 interface BookContent {
@@ -100,18 +101,19 @@ export function imageBase64(dataUrl: string): string {
   return match ? match[1].replace(/\s/g, '') : '';
 }
 
-/** 与历史 appendBookItems 相同：新结构追加进最后一个 chapter，旧数组文件直接追加。 */
-export function appendBookItems(jsonText: string, newItems: BookItem[], bookTitle: string): string {
+/** 新结果输出为 [{ filename, content }]；旧课程结构仍可续写，不破坏既有结果文件。 */
+export function appendBookItems(jsonText: string, newItems: OcrItem[], bookTitle: string): string {
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(jsonText);
   } catch {
     /* 空文件或坏文件：按新结构重建 */
   }
-  if (Array.isArray(parsed)) {
-    return JSON.stringify([...(parsed as BookItem[]), ...newItems], null, 2);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    const existing = Array.isArray(parsed) ? parsed : [];
+    return JSON.stringify([...existing, ...newItems], null, 2);
   }
-  const book = (parsed && typeof parsed === 'object' ? parsed : {}) as Partial<BookContent>;
+  const book = parsed as Partial<BookContent>;
   const chapters = Array.isArray(book.chapters) ? [...book.chapters] : [];
   if (chapters.length) {
     const last = chapters.length - 1;
@@ -149,8 +151,22 @@ function extractItems(parsed: unknown): ItemRecord[] {
   });
 }
 
+/** 新结构读 filename；旧结构读 content.imageLink / 顶层 imageLink。 */
 function itemImageLink(item: ItemRecord): string {
-  return asString(asRecord(item.content).imageLink ?? item.imageLink);
+  return asString(item.filename ?? asRecord(item.content).imageLink ?? item.imageLink);
+}
+
+function itemText(item: ItemRecord): string {
+  if (typeof item.content === 'string') return item.content;
+  return asString(asRecord(item.content).zh ?? item.zh);
+}
+
+function setItemText(item: ItemRecord, text: string): void {
+  if (typeof item.content === 'string' || !item.content || typeof item.content !== 'object') {
+    item.content = text;
+  } else {
+    asRecord(item.content).zh = text;
+  }
 }
 
 /** 从现有 content JSON 收集已写入的图片名，用于断点续跑时跳过。 */
@@ -181,12 +197,12 @@ export function renderEditableText(jsonText: string): string {
     return '';
   }
   return extractItems(parsed)
-    .map((item) => `### ${itemImageLink(item)}\n${asString(asRecord(item.content).zh ?? item.zh)}`)
+    .map((item) => `### ${itemImageLink(item)}\n${itemText(item)}`)
     .filter((block) => block !== '### \n')
     .join('\n\n');
 }
 
-/** 把用户改过的文字写回 content.json 的 content.zh，其余字段保持不变。 */
+/** 把用户改过的文字写回新结构的 content 或旧结构的 content.zh，其余字段保持不变。 */
 export function applyEditableText(
   jsonText: string,
   edited: string,
@@ -208,7 +224,7 @@ export function applyEditableText(
   items.forEach((item) => {
     const link = itemImageLink(item);
     if (!blocks.has(link)) return;
-    asRecord(item.content).zh = blocks.get(link) ?? '';
+    setItemText(item, blocks.get(link) ?? '');
     updated += 1;
   });
   const known = new Set(items.map(itemImageLink));

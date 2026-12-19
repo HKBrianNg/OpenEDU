@@ -13,6 +13,7 @@ import {
   readFileSync,
   readSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -1574,6 +1575,29 @@ function phoneTmpFile(params: Params): string {
   return fileName;
 }
 
+/** 图片改名后同步结果 JSON 里的 filename / imageLink，否则续跑会把新图当成未处理。 */
+function replaceImageLinks(node: unknown, from: string, to: string): boolean {
+  if (Array.isArray(node)) {
+    return node.reduce<boolean>((changed, item) => replaceImageLinks(item, from, to) || changed, false);
+  }
+  if (!node || typeof node !== 'object') return false;
+  const row = node as Record<string, unknown>;
+  let changed = false;
+  for (const [key, value] of Object.entries(row)) {
+    if ((key === 'filename' || key === 'imageLink') && typeof value === 'string') {
+      const parts = value.split(',').map((name) => name.trim());
+      const next = parts.map((name) => (name === from ? to : name));
+      if (next.some((name, index) => name !== parts[index])) {
+        row[key] = next.join(', ');
+        changed = true;
+      }
+    } else {
+      changed = replaceImageLinks(value, from, to) || changed;
+    }
+  }
+  return changed;
+}
+
 /** 课程库 content 文件：UI 传的 contentLink 通常是纯文件名，需补上 books/content/ 前缀。 */
 function phoneBookFile(ctx: ModuleRequestContext, params: Params): string {
   const link = str(params, ['file', 'rel', 'link']);
@@ -1634,6 +1658,49 @@ async function handlePhone(
     case 'readImage': {
       const file = phoneResolve(ctx, str(params, ['file', 'rel']));
       return { dataUrl: dataUrlOfFile(file, MAX_IMAGE) };
+    }
+
+    case 'renameFile': {
+      // 只改保存目录里的文件，不走 phoneResolve 的 Books/data.json 特例。
+      const file = inside(phoneSaveDir(ctx), str(params, ['file', 'rel']));
+      if (!existsSync(file) || !statSync(file).isFile()) throw new Error('fileMissing');
+      const oldName = basename(file);
+      const cleaned = safeName(str(params, ['name', 'newName']), '');
+      if (!cleaned) throw new Error('invalidFileName');
+      const nextName = /\.[a-z0-9]+$/i.test(cleaned) ? cleaned : `${cleaned}${extname(file)}`;
+      const target = inside(dirname(file), nextName);
+      if (resolve(file) === resolve(target)) {
+        return { file: relOf(phoneSaveDir(ctx), file), name: nextName, jsonUpdated: false };
+      }
+      if (existsSync(target)) throw new Error('fileExists');
+      // 先验证结果档名，避免图片改完才因档名不合法报错。
+      const jsonFile = phoneTmpFile({ file: str(params, ['jsonFile', 'resultFile']) });
+      const jsonPath = inside(inside(ctx.contentRoot, 'tmp'), jsonFile);
+      renameSync(file, target);
+
+      // 同一批结果 JSON 里的 imageLink 一起改名，续跑才不会重复识别。
+      let jsonUpdated = false;
+      if (existsSync(jsonPath)) {
+        try {
+          const parsed: unknown = JSON.parse(readFileSync(jsonPath, 'utf8'));
+          if (replaceImageLinks(parsed, oldName, nextName)) {
+            writeFileSync(jsonPath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+            jsonUpdated = true;
+          }
+        } catch {
+          /* 结果文件不可读时不影响改名本身 */
+        }
+      }
+      return { file: relOf(phoneSaveDir(ctx), target), name: nextName, jsonUpdated };
+    }
+
+    case 'deleteFile': {
+      // 同样只允许删除保存目录内的文件。
+      const file = inside(phoneSaveDir(ctx), str(params, ['file', 'rel']));
+      if (!existsSync(file) || !statSync(file).isFile()) throw new Error('fileMissing');
+      const name = basename(file);
+      rmSync(file);
+      return { file: relOf(phoneSaveDir(ctx), file), name, deleted: true };
     }
 
     case 'readBookFile': {
@@ -1713,15 +1780,6 @@ async function handlePhone(
         )
         .join('');
       return { text: translated };
-    }
-
-    case 'showFile': {
-      const file = phoneResolve(ctx, str(params, ['file', 'rel']));
-      return {
-        path: file,
-        nativeAvailable: false,
-        message: 'dev 下不能调用系统文件管理器，仅返回绝对路径',
-      };
     }
 
     default:

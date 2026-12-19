@@ -1,8 +1,8 @@
 import { ipcMain, dialog, app, BrowserWindow, shell } from "electron";
-import path, { resolve, extname, join, dirname, isAbsolute, basename, relative } from "node:path";
+import path, { resolve, extname, join, dirname, basename, isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto, { randomUUID } from "node:crypto";
-import fs, { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, accessSync, constants, rmSync, readFileSync, openSync, readSync, closeSync } from "node:fs";
+import fs, { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, accessSync, constants, openSync, readSync, closeSync } from "node:fs";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -1806,6 +1806,27 @@ function phoneTmpFile(params) {
   if (!/\.json$/i.test(fileName)) throw new Error("invalidFileName");
   return fileName;
 }
+function replaceImageLinks(node, from, to) {
+  if (Array.isArray(node)) {
+    return node.reduce((changed2, item) => replaceImageLinks(item, from, to) || changed2, false);
+  }
+  if (!node || typeof node !== "object") return false;
+  const row = node;
+  let changed = false;
+  for (const [key, value] of Object.entries(row)) {
+    if ((key === "filename" || key === "imageLink") && typeof value === "string") {
+      const parts = value.split(",").map((name) => name.trim());
+      const next = parts.map((name) => name === from ? to : name);
+      if (next.some((name, index) => name !== parts[index])) {
+        row[key] = next.join(", ");
+        changed = true;
+      }
+    } else {
+      changed = replaceImageLinks(value, from, to) || changed;
+    }
+  }
+  return changed;
+}
 function phoneBookFile(ctx, params) {
   const link = str(params, ["file", "rel", "link"]);
   if (params.kind === "content" && !/[/\\]/.test(link) && /^[\w\u4e00-\u9fa5.-]+\.json$/i.test(link)) {
@@ -1856,6 +1877,42 @@ async function handlePhone(action, params, ctx) {
     case "readImage": {
       const file = phoneResolve(ctx, str(params, ["file", "rel"]));
       return { dataUrl: dataUrlOfFile(file, MAX_IMAGE) };
+    }
+    case "renameFile": {
+      const file = inside(phoneSaveDir(ctx), str(params, ["file", "rel"]));
+      if (!existsSync(file) || !statSync(file).isFile()) throw new Error("fileMissing");
+      const oldName = basename(file);
+      const cleaned = safeName(str(params, ["name", "newName"]), "");
+      if (!cleaned) throw new Error("invalidFileName");
+      const nextName = /\.[a-z0-9]+$/i.test(cleaned) ? cleaned : `${cleaned}${extname(file)}`;
+      const target = inside(dirname(file), nextName);
+      if (resolve(file) === resolve(target)) {
+        return { file: relOf(phoneSaveDir(ctx), file), name: nextName, jsonUpdated: false };
+      }
+      if (existsSync(target)) throw new Error("fileExists");
+      const jsonFile = phoneTmpFile({ file: str(params, ["jsonFile", "resultFile"]) });
+      const jsonPath = inside(inside(ctx.contentRoot, "tmp"), jsonFile);
+      renameSync(file, target);
+      let jsonUpdated = false;
+      if (existsSync(jsonPath)) {
+        try {
+          const parsed = JSON.parse(readFileSync(jsonPath, "utf8"));
+          if (replaceImageLinks(parsed, oldName, nextName)) {
+            writeFileSync(jsonPath, `${JSON.stringify(parsed, null, 2)}
+`, "utf8");
+            jsonUpdated = true;
+          }
+        } catch {
+        }
+      }
+      return { file: relOf(phoneSaveDir(ctx), target), name: nextName, jsonUpdated };
+    }
+    case "deleteFile": {
+      const file = inside(phoneSaveDir(ctx), str(params, ["file", "rel"]));
+      if (!existsSync(file) || !statSync(file).isFile()) throw new Error("fileMissing");
+      const name = basename(file);
+      rmSync(file);
+      return { file: relOf(phoneSaveDir(ctx), file), name, deleted: true };
     }
     case "readBookFile": {
       const file = phoneBookFile(ctx, params);
@@ -1920,14 +1977,6 @@ async function handlePhone(action, params, ctx) {
         (segment) => Array.isArray(segment) && typeof segment[0] === "string" ? segment[0] : ""
       ).join("");
       return { text: translated };
-    }
-    case "showFile": {
-      const file = phoneResolve(ctx, str(params, ["file", "rel"]));
-      return {
-        path: file,
-        nativeAvailable: false,
-        message: "dev 下不能调用系统文件管理器，仅返回绝对路径"
-      };
     }
     default:
       return unsupported(action);

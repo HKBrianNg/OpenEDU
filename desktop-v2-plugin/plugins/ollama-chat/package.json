@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/ollama-chat",
+  "description": "Local Ollama model manager and chat UI for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

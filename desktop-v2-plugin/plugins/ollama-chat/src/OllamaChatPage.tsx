@@ -1,0 +1,620 @@
+// 本地 Ollama 插件：模型启动/停止与批量多选、流式对话、常问词维护。
+// 服务地址可由用户修改；插件不依赖平台 IPC，直接用 fetch 访问本机 11434。
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PluginLocale } from '../../../shared/pluginTypes';
+import type { Translate } from './i18n';
+import {
+  DEFAULT_BASE_URL,
+  fetchModels,
+  fetchRunning,
+  formatSize,
+  startModel,
+  stopModel,
+  streamChat,
+  type ChatMessagePayload,
+  type ModelInfo,
+} from './api';
+import {
+  defaultQuickPrompts,
+  loadQuickPrompts,
+  saveQuickPrompts,
+  type QuickPrompt,
+} from './quickPrompts';
+import './OllamaChatPage.css';
+
+export interface OllamaChatPageProps {
+  t: Translate;
+  locale: PluginLocale;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  thinking?: string;
+  error?: boolean;
+}
+
+const BASE_URL_KEY = 'openedu-ollama-chat.base-url.v1';
+const CHAT_MODEL_KEY = 'openedu-ollama-chat.chat-model.v1';
+const THINK_KEY = 'openedu-ollama-chat.think.v1';
+
+function uid(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function readSetting(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeSetting(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式下仅本次会话生效 */
+  }
+}
+
+function describeError(cause: unknown, t: Translate): string {
+  const text = cause instanceof Error ? cause.message : String(cause ?? '');
+  if (/^HTTP \d+/.test(text)) return `${t('ollama.error.http')} (${text})`;
+  const hint =
+    typeof window !== 'undefined' && window.location.protocol === 'file:'
+      ? ` · ${t('ollama.error.cors')}`
+      : '';
+  return `${t('ollama.error.connection')}${hint}`;
+}
+
+export function OllamaChatPage({ t, locale }: OllamaChatPageProps) {
+  const [baseUrl, setBaseUrl] = useState(() => readSetting(BASE_URL_KEY, DEFAULT_BASE_URL));
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [running, setRunning] = useState<string[]>([]);
+  const [online, setOnline] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [selected, setSelected] = useState<string[]>([]);
+  const [activeModel, setActiveModel] = useState(() => readSetting(CHAT_MODEL_KEY, ''));
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [think, setThink] = useState(() => readSetting(THINK_KEY, '') === '1');
+  const [prompts, setPrompts] = useState<QuickPrompt[]>(() => loadQuickPrompts(locale));
+  const [draft, setDraft] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const draftRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => writeSetting(BASE_URL_KEY, baseUrl), [baseUrl]);
+  useEffect(() => writeSetting(CHAT_MODEL_KEY, activeModel), [activeModel]);
+  useEffect(() => writeSetting(THINK_KEY, think ? '1' : ''), [think]);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [list, active] = await Promise.all([fetchModels(baseUrl), fetchRunning(baseUrl)]);
+      setModels(list);
+      setRunning(active.map((item) => item.name));
+      setOnline(true);
+      setError('');
+      setActiveModel((previous) =>
+        previous && list.some((item) => item.name === previous) ? previous : (list[0]?.name ?? ''),
+      );
+      setSelected((previous) => previous.filter((name) => list.some((item) => item.name === name)));
+    } catch (cause) {
+      setOnline(false);
+      setModels([]);
+      setRunning([]);
+      setError(describeError(cause, t));
+    }
+  }, [baseUrl, t]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = window.setInterval(() => {
+      if (!abortRef.current) void refresh();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, refresh]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages]);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  const actOnModels = useCallback(
+    async (names: string[], action: 'start' | 'stop') => {
+      const pending = names.filter((name) => !busy[name]);
+      if (!pending.length) return;
+      setBusy((previous) => {
+        const next = { ...previous };
+        pending.forEach((name) => {
+          next[name] = true;
+        });
+        return next;
+      });
+      await Promise.all(
+        pending.map(async (name) => {
+          try {
+            if (action === 'start') await startModel(baseUrl, name);
+            else await stopModel(baseUrl, name);
+          } catch (cause) {
+            setError(describeError(cause, t));
+          } finally {
+            setBusy((previous) => {
+              const next = { ...previous };
+              delete next[name];
+              return next;
+            });
+          }
+        }),
+      );
+      await refresh();
+    },
+    [busy, baseUrl, refresh, t],
+  );
+
+  const toggleSelected = (name: string) => {
+    setSelected((previous) =>
+      previous.includes(name) ? previous.filter((item) => item !== name) : [...previous, name],
+    );
+  };
+
+  const sendMessage = async (text?: string) => {
+    const content = (text ?? input).trim();
+    if (!content || streaming) return;
+    if (!activeModel) {
+      setError(t('ollama.chat.noModel'));
+      return;
+    }
+    const history: ChatMessagePayload[] = messages
+      .filter((message) => !message.error && message.content)
+      .map((message) => ({ role: message.role, content: message.content }));
+    const assistantId = uid();
+    setMessages((previous) => [
+      ...previous,
+      { id: uid(), role: 'user', content },
+      { id: assistantId, role: 'assistant', content: '', thinking: '' },
+    ]);
+    setInput('');
+    setStreaming(true);
+    setError('');
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      await streamChat(
+        baseUrl,
+        {
+          model: activeModel,
+          messages: [...history, { role: 'user', content }],
+          think,
+        },
+        (chunk) => {
+          if (chunk.error) throw new Error(chunk.error);
+          const contentPart = chunk.message?.content ?? '';
+          const thinkingPart = chunk.message?.thinking ?? chunk.thinking ?? '';
+          setMessages((previous) =>
+            previous.map((message) =>
+              message.id === assistantId
+                ? {
+                    ...message,
+                    content: message.content + contentPart,
+                    thinking: (message.thinking ?? '') + thinkingPart,
+                  }
+                : message,
+            ),
+          );
+        },
+        controller.signal,
+      );
+    } catch (cause) {
+      if (controller.signal.aborted) {
+        setMessages((previous) =>
+          previous.map((message) =>
+            message.id === assistantId && !message.content
+              ? { ...message, content: t('ollama.chat.stopped') }
+              : message,
+          ),
+        );
+      } else {
+        const text = describeError(cause, t);
+        setMessages((previous) =>
+          previous.map((message) =>
+            message.id === assistantId ? { ...message, content: text, error: true } : message,
+          ),
+        );
+      }
+    } finally {
+      setStreaming(false);
+      abortRef.current = null;
+      void refresh();
+    }
+  };
+
+  const stopGeneration = () => {
+    abortRef.current?.abort();
+  };
+
+  const commitPrompts = (next: QuickPrompt[]) => {
+    setPrompts(next);
+    saveQuickPrompts(next);
+  };
+
+  const saveDraft = () => {
+    const text = draft.trim();
+    if (!text) return;
+    if (editingId) {
+      commitPrompts(prompts.map((item) => (item.id === editingId ? { ...item, text } : item)));
+    } else {
+      commitPrompts([...prompts, { id: uid(), text }]);
+    }
+    setDraft('');
+    setEditingId(null);
+  };
+
+  const startEditing = (item: QuickPrompt) => {
+    setEditingId(item.id);
+    setDraft(item.text);
+    draftRef.current?.focus();
+  };
+
+  const selectedLabel = useMemo(() => `${t('ollama.model.selected')} ${selected.length}`, [selected.length, t]);
+
+  return (
+    <div className="ollama-chat">
+      <header className="ollama-chat__header">
+        <div className="ollama-chat__brand">
+          <span className="ollama-chat__logo">🤖</span>
+          <div>
+            <h2>{t('ollama.menu.title')}</h2>
+            <p>{t('ollama.menu.desc')}</p>
+          </div>
+        </div>
+        <div className="ollama-chat__server">
+          <span className={`ollama-badge ${online ? 'is-online' : 'is-offline'}`}>
+            <i /> {online ? t('ollama.online') : t('ollama.offline')}
+          </span>
+          <label>
+            {t('ollama.server')}
+            <input
+              className="ollama-chat__url"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              onBlur={() => void refresh()}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void refresh();
+                }
+              }}
+              spellCheck={false}
+            />
+          </label>
+          <button type="button" className="ollama-btn" onClick={() => void refresh()}>
+            ↻ {t('ollama.refresh')}
+          </button>
+        </div>
+      </header>
+
+      {error ? (
+        <div className="ollama-chat__error">
+          <span>⚠️ {error}</span>
+          <button type="button" onClick={() => void refresh()}>
+            {t('ollama.error.check')}
+          </button>
+        </div>
+      ) : null}
+
+      <div className="ollama-chat__layout">
+        <aside className="ollama-chat__side">
+          <section className="ollama-card ollama-models">
+            <div className="ollama-card__head">
+              <h3>{t('ollama.model.title')}</h3>
+              <label className="ollama-check">
+                <input
+                  type="checkbox"
+                  checked={autoRefresh}
+                  onChange={(event) => setAutoRefresh(event.target.checked)}
+                />
+                {t('ollama.model.autoRefresh')}
+              </label>
+            </div>
+
+            <div className="ollama-models__batch">
+              <span className="ollama-models__count">{selectedLabel}</span>
+              <button
+                type="button"
+                className="ollama-btn ollama-btn--primary"
+                disabled={!selected.length}
+                onClick={() => void actOnModels(selected, 'start')}
+              >
+                ▶ {t('ollama.model.batchStart')}
+              </button>
+              <button
+                type="button"
+                className="ollama-btn"
+                disabled={!selected.length}
+                onClick={() => void actOnModels(selected, 'stop')}
+              >
+                ■ {t('ollama.model.batchStop')}
+              </button>
+              <button
+                type="button"
+                className="ollama-btn ollama-btn--text"
+                onClick={() => setSelected(models.map((item) => item.name))}
+              >
+                {t('ollama.model.selectAll')}
+              </button>
+              <button
+                type="button"
+                className="ollama-btn ollama-btn--text"
+                onClick={() => setSelected([])}
+              >
+                {t('ollama.model.clearSelection')}
+              </button>
+            </div>
+
+            {!models.length ? (
+              <div className="ollama-empty">
+                {online ? t('ollama.model.empty') : t('ollama.error.connection')}
+              </div>
+            ) : (
+              <div className="ollama-models__list">
+                {models.map((item) => {
+                  const isRunning = running.includes(item.name);
+                  const isBusy = Boolean(busy[item.name]);
+                  return (
+                    <div
+                      key={item.name}
+                      className={`ollama-model ${isRunning ? 'is-running' : ''} ${
+                        selected.includes(item.name) ? 'is-selected' : ''
+                      }`}
+                    >
+                      <label className="ollama-model__check">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(item.name)}
+                          onChange={() => toggleSelected(item.name)}
+                        />
+                      </label>
+                      <div className="ollama-model__info">
+                        <div className="ollama-model__name">{item.name}</div>
+                        <div className="ollama-model__meta">
+                          {formatSize(item.size)}
+                          {item.details?.parameter_size ? ` · ${item.details.parameter_size}` : ''}
+                          {item.details?.quantization_level
+                            ? ` · ${item.details.quantization_level}`
+                            : ''}
+                        </div>
+                      </div>
+                      <span className={`ollama-model__state ${isRunning ? 'is-on' : ''}`}>
+                        {isRunning ? t('ollama.model.running') : t('ollama.model.stopped')}
+                      </span>
+                      <button
+                        type="button"
+                        className={`ollama-btn ${isRunning ? '' : 'ollama-btn--primary'}`}
+                        disabled={isBusy}
+                        onClick={() => void actOnModels([item.name], isRunning ? 'stop' : 'start')}
+                      >
+                        {isBusy ? '…' : isRunning ? t('ollama.model.stop') : t('ollama.model.start')}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="ollama-card ollama-prompts">
+            <div className="ollama-card__head">
+              <h3>{t('ollama.prompts.title')}</h3>
+              <button
+                type="button"
+                className="ollama-btn ollama-btn--text"
+                onClick={() => commitPrompts(defaultQuickPrompts(locale))}
+              >
+                {t('ollama.prompts.reset')}
+              </button>
+            </div>
+            <p className="ollama-prompts__hint">{t('ollama.prompts.hint')}</p>
+            {!prompts.length ? <div className="ollama-empty">{t('ollama.prompts.empty')}</div> : null}
+            <div className="ollama-prompts__list">
+              {prompts.map((item) => (
+                <div key={item.id} className="ollama-prompts__row">
+                  <span title={item.text}>{item.text}</span>
+                  <button type="button" onClick={() => startEditing(item)}>
+                    {t('ollama.prompts.edit')}
+                  </button>
+                  <button
+                    type="button"
+                    className="is-danger"
+                    onClick={() => commitPrompts(prompts.filter((p) => p.id !== item.id))}
+                  >
+                    {t('ollama.prompts.delete')}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="ollama-prompts__form">
+              <input
+                ref={draftRef}
+                value={draft}
+                placeholder={t('ollama.prompts.placeholder')}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    saveDraft();
+                  }
+                }}
+              />
+              <button type="button" className="ollama-btn ollama-btn--primary" onClick={saveDraft}>
+                {editingId ? t('ollama.prompts.save') : t('ollama.prompts.add')}
+              </button>
+              {editingId ? (
+                <button
+                  type="button"
+                  className="ollama-btn ollama-btn--text"
+                  onClick={() => {
+                    setEditingId(null);
+                    setDraft('');
+                  }}
+                >
+                  {t('ollama.prompts.cancel')}
+                </button>
+              ) : null}
+            </div>
+          </section>
+        </aside>
+
+        <section className="ollama-card ollama-dialog">
+          <div className="ollama-dialog__head">
+            <div className="ollama-dialog__title">
+              <span className="ollama-dialog__dot" />
+              {t('ollama.chat.title')}
+            </div>
+            <div className="ollama-dialog__tools">
+              <label className="ollama-select">
+                {t('ollama.chat.model')}
+                <select
+                  value={activeModel}
+                  onChange={(event) => setActiveModel(event.target.value)}
+                  disabled={!models.length}
+                >
+                  {!models.length ? <option value="">-</option> : null}
+                  {models.map((item) => (
+                    <option key={item.name} value={item.name}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="ollama-check">
+                <input
+                  type="checkbox"
+                  checked={think}
+                  onChange={(event) => setThink(event.target.checked)}
+                />
+                {t('ollama.chat.thinkToggle')}
+              </label>
+              <button
+                type="button"
+                className="ollama-btn ollama-btn--text"
+                onClick={() => setMessages([])}
+                disabled={!messages.length}
+              >
+                {t('ollama.chat.clear')}
+              </button>
+            </div>
+          </div>
+
+          <div className="ollama-dialog__body" ref={scrollRef}>
+            {!messages.length ? (
+              <div className="ollama-dialog__welcome">
+                <span>💬</span>
+                <p>{t('ollama.chat.empty')}</p>
+              </div>
+            ) : (
+              messages.map((message) => (
+                <div key={message.id} className={`ollama-msg is-${message.role}`}>
+                  <div className="ollama-msg__avatar">
+                    {message.role === 'user' ? '🧑' : '🤖'}
+                  </div>
+                  <div className="ollama-msg__main">
+                    <div className="ollama-msg__who">
+                      {message.role === 'user' ? t('ollama.chat.you') : t('ollama.chat.ai')}
+                      {message.role === 'assistant' && activeModel ? ` · ${activeModel}` : ''}
+                    </div>
+                    {message.thinking ? (
+                      <details className="ollama-msg__thinking">
+                        <summary>{t('ollama.chat.thinking')}</summary>
+                        <pre>{message.thinking}</pre>
+                      </details>
+                    ) : null}
+                    <div className={`ollama-msg__bubble ${message.error ? 'is-error' : ''}`}>
+                      {message.content || (streaming && message.role === 'assistant' ? '▍' : '')}
+                      {streaming && message.role === 'assistant' && message.content ? (
+                        <span className="ollama-msg__cursor">▍</span>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="ollama-dialog__foot">
+            {prompts.length ? (
+              <div className="ollama-dialog__chips">
+                {prompts.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="ollama-chip"
+                    title={t('ollama.chat.quickHint')}
+                    onClick={() => {
+                      setInput(item.text);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {item.text}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="ollama-dialog__input">
+              <textarea
+                ref={inputRef}
+                value={input}
+                placeholder={t('ollama.chat.placeholder')}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    void sendMessage();
+                  }
+                }}
+              />
+              {streaming ? (
+                <button
+                  type="button"
+                  className="ollama-btn ollama-btn--stop"
+                  onClick={stopGeneration}
+                >
+                  ■ {t('ollama.chat.stop')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ollama-btn ollama-btn--primary"
+                  disabled={!input.trim()}
+                  onClick={() => void sendMessage()}
+                >
+                  ➤ {t('ollama.chat.send')}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

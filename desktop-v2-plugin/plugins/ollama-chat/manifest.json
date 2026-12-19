@@ -1,0 +1,27 @@
+{
+  "id": "ollama-chat",
+  "name": "Local AI Chat",
+  "nameI18n": {
+    "zh-CN": "本地 AI 对话",
+    "zh-TW": "本地 AI 對話",
+    "en": "Local AI Chat"
+  },
+  "version": "1.0.0",
+  "entitlement": "dashboard",
+  "publisher": "OpenEDU Labs",
+  "description": "管理本机 Ollama 模型（启动、停止、多选批量操作），用对话界面聊天，并维护常问词。",
+  "descriptionI18n": {
+    "zh-CN": "管理本机 Ollama 模型（启动、停止、多选批量操作），用对话界面聊天，并维护常问词。",
+    "zh-TW": "管理本機 Ollama 模型（啟動、停止、多選批量操作），用對話界面聊天，並維護常問詞。",
+    "en": "Manage local Ollama models (load, unload, multi-select batch actions), chat in a polished dialog, and maintain your frequent prompts."
+  },
+  "icon": "🤖",
+  "downloads": 0,
+  "rating": 4.8,
+  "ratingCount": 1,
+  "publishedAt": "2026-12-19",
+  "lastUpdated": "2026-12-19",
+  "categories": ["dashboard", "tools"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

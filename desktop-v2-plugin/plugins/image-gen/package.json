@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/image-gen",
+  "description": "Local text-to-image tool for OpenEDU Desktop V2, backed by a local ComfyUI server",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

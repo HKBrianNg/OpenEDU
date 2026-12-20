@@ -1,0 +1,27 @@
+{
+  "id": "image-gen",
+  "name": "Local Text to Image",
+  "nameI18n": {
+    "zh-CN": "本地文生图",
+    "zh-TW": "本地文生圖",
+    "en": "Local Text to Image"
+  },
+  "version": "1.0.0",
+  "entitlement": "dashboard",
+  "publisher": "OpenEDU Labs",
+  "description": "输入一段文字，用本机 ComfyUI 服务生成图片；模型与配置来自可选清单，由用户自己挑选。",
+  "descriptionI18n": {
+    "zh-CN": "输入一段文字，用本机 ComfyUI 服务生成图片；模型与配置来自可选清单，由用户自己挑选。",
+    "zh-TW": "輸入一段文字，用本機 ComfyUI 服務產生圖片；模型與設定來自可選清單，由使用者自己挑選。",
+    "en": "Turn a piece of text into an image using a local ComfyUI server. Models and settings come from an optional, user-maintained list."
+  },
+  "icon": "🖼️",
+  "downloads": 0,
+  "rating": 4.8,
+  "ratingCount": 1,
+  "publishedAt": "2026-12-21",
+  "lastUpdated": "2026-12-21",
+  "categories": ["dashboard", "tools"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

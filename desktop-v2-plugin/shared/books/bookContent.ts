@@ -17,8 +17,16 @@ import type {
 
 export const COURSE_ID = 'Books';
 
-/** 真实数据目录固定为这两个；拼写错误的 KindergartehSongs 必须保留。 */
-const CONTENT_DIRS = ['content/KindergartenChineseLesson1', 'content/KindergartehSongs', 'content'];
+/** 真实数据目录固定为这几个；拼写错误的 KindergartehSongs 必须保留。 */
+const CONTENT_DIRS = [
+  'content/KindergartenChineseLesson1',
+  'content/KindergartehSongs',
+  'content/KindergartenEnglishSongs',
+  'content',
+];
+
+/** 英文歌曲目录里档名可能不同，逐个尝试，避免只能读固定档名。 */
+const ENGLISH_SONGS_FILES = ['幼稚园英文歌曲.json', 'data.json', 'EnglishSongs.json', 'songs.json'];
 
 export interface ResolvedBook {
   data: BookContent;
@@ -68,10 +76,19 @@ export async function resolveBookContent(
   const link = String(contentLink || '').trim();
   if (!link) return null;
   const stem = link.replace(/\.json$/i, '');
-  // 歌曲书的内容文件只存在于拼写错误的 KindergartehSongs；先命中它，避免课程目录的 404 噪声。
-  const preferredDir = link.includes('幼稚园歌曲') ? 'content/KindergartehSongs' : CONTENT_DIRS[0];
+  // 每本书的内容文件只在自己的目录；先命中它，避免其它目录的 404 噪声。
+  const isEnglishSongs = link.includes('幼稚园英文歌曲') || link.includes('EnglishSongs');
+  const preferredDir = isEnglishSongs
+    ? 'content/KindergartenEnglishSongs'
+    : link.includes('幼稚园歌曲')
+      ? 'content/KindergartehSongs'
+      : CONTENT_DIRS[0];
   const orderedDirs = [preferredDir, ...CONTENT_DIRS.filter((dir) => dir !== preferredDir)];
-  const candidates = [...orderedDirs.map((dir) => `${dir}/${link}`), `${stem}/${stem}.json`];
+  const candidates = [
+    ...orderedDirs.map((dir) => `${dir}/${link}`),
+    ...(isEnglishSongs ? ENGLISH_SONGS_FILES.map((file) => `content/KindergartenEnglishSongs/${file}`) : []),
+    `${stem}/${stem}.json`,
+  ];
 
   for (const rel of candidates) {
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
@@ -317,7 +334,10 @@ export function usesChapterPicker(book: BookInfo | null): boolean {
     book.name === '幼稚园中文课程1' ||
     link === '幼稚园歌曲.json' ||
     link === '幼稚园歌曲' ||
-    book.name === '幼稚园歌曲'
+    book.name === '幼稚园歌曲' ||
+    link === '幼稚园英文歌曲.json' ||
+    link === '幼稚园英文歌曲' ||
+    book.name === '幼稚园英文歌曲'
   );
 }
 
@@ -339,4 +359,71 @@ export function usesChineseLesson1(book: BookInfo | null): boolean {
     link === '幼稚园中文课程1' ||
     book.name === '幼稚园中文课程1'
   );
+}
+
+type Dict = Record<string, unknown>;
+
+function asDict(value: unknown): Dict {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Dict) : {};
+}
+
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/** 找出 [{ filename, content }] 结构：顶层数组，或包在任意键下的数组。 */
+function flatSongItems(raw: unknown): Array<{ filename: string; content: string }> {
+  const pick = (values: unknown[]): Array<{ filename: string; content: string }> =>
+    values
+      .map(asDict)
+      .filter((row) => typeof row.filename === 'string' && typeof row.content === 'string')
+      .map((row) => ({ filename: row.filename as string, content: row.content as string }));
+  if (Array.isArray(raw)) return pick(raw);
+  for (const value of Object.values(asDict(raw))) {
+    if (!Array.isArray(value)) continue;
+    const found = pick(value);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+/**
+ * 英文歌曲目录的数据格式与其它书不完全一样，这里统一转成 BooksPage 使用的
+ * { chapters: [{ title, imageLink, description, descriptionEn, content }] }。
+ * 兼容：title 为 {zh,en} 对象、imageLink 放在 title 里、歌词在 content[].content.en/zh，
+ * 以及 [{filename,content}] 扁平结构（可包在任意键下）。
+ * content[] 必须逐条保留，页面才会给每首歌各自的朗读按钮，而不是整章一次读完。
+ */
+export function normalizeEnglishSongsContent(raw: unknown): BookContent {
+  const flat = flatSongItems(raw);
+  if (flat.length) {
+    return {
+      title: '目錄',
+      titleEn: 'Songs',
+      chapters: flat.map((item, index) => ({
+        title: { zh: '', en: item.filename.replace(/\.[^.]+$/, '') || `Song ${index + 1}` },
+        imageLink: item.filename,
+        descriptionEn: item.content,
+        content: [],
+      })),
+    };
+  }
+  const book = asDict(raw);
+  const chapters = Array.isArray(book.chapters) ? book.chapters.map(asDict) : [];
+  if (!chapters.length) return book as unknown as BookContent;
+  const normalized = chapters.map((chapter) => {
+    const title = asDict(chapter.title);
+    return {
+      ...chapter,
+      title: { zh: textOf(title.zh), en: textOf(title.en) },
+      imageLink: textOf(chapter.imageLink) || textOf(title.imageLink),
+    };
+  });
+  const bookTitle = asDict(book.title);
+  return {
+    ...book,
+    title: textOf(book.title) || textOf(bookTitle.zh) || textOf(bookTitle.en) || '目錄',
+    titleEn: textOf(book.titleEn) || textOf(bookTitle.en),
+    chapters: normalized,
+  } as unknown as BookContent;
 }

@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/books-kindergarten-english-songs",
+  "description": "Kindergarten English Songs plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

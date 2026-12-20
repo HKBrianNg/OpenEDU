@@ -139,33 +139,69 @@ export function appendBookItems(jsonText: string, newItems: OcrItem[], bookTitle
 
 type ItemRecord = Record<string, unknown>;
 
-/** 兼容顶层数组与 { chapters[].content[] } 两种课程 JSON 结构。 */
-function extractItems(parsed: unknown): ItemRecord[] {
-  const valid = (entry: unknown): entry is ItemRecord => !!entry && typeof entry === 'object';
-  if (Array.isArray(parsed)) return parsed.filter(valid);
-  const chapters = asRecord(parsed).chapters;
-  if (!Array.isArray(chapters)) return [];
-  return chapters.flatMap((chapter) => {
-    const content = asRecord(chapter).content;
-    return Array.isArray(content) ? content.filter(valid) : [];
+interface ItemEntry {
+  item: ItemRecord;
+  /** 真实图片名，可用于续跑比对；可能是逗号分隔的多个名字。 */
+  filename: string;
+  /** 编辑区的 ### 标题，保证同章多条目也唯一。 */
+  key: string;
+}
+
+/** 兼容 [{filename,content}] 新结构、顶层数组与 { chapters[].content[] } 旧课程结构。 */
+function extractEntries(parsed: unknown): ItemEntry[] {
+  const rows: Array<{ item: ItemRecord; filename: string }> = [];
+  const add = (value: unknown, fallback: string) => {
+    if (!value || typeof value !== 'object') return;
+    const item = value as ItemRecord;
+    const filename =
+      asString(item.filename ?? asRecord(item.content).imageLink ?? item.imageLink) || fallback;
+    rows.push({ item, filename });
+  };
+  if (Array.isArray(parsed)) {
+    parsed.forEach((value) => add(value, ''));
+  } else {
+    const chapters = asRecord(parsed).chapters;
+    if (Array.isArray(chapters)) {
+      chapters.forEach((chapter) => {
+        const row = asRecord(chapter);
+        // 旧课程内容 JSON 把图片名放在章节 title.imageLink，条目本身没有档名。
+        const fallback = asString(asRecord(row.title).imageLink ?? row.imageLink);
+        if (Array.isArray(row.content)) row.content.forEach((value) => add(value, fallback));
+      });
+    }
+  }
+  const used = new Map<string, number>();
+  return rows.map(({ item, filename }, index) => {
+    const base = filename.split(',').map((name) => name.trim()).filter(Boolean)[0] || `item-${index + 1}`;
+    const seen = (used.get(base) ?? 0) + 1;
+    used.set(base, seen);
+    return { item, filename, key: seen === 1 ? base : `${base}#${seen}` };
   });
 }
 
-/** 新结构读 filename；旧结构读 content.imageLink / 顶层 imageLink。 */
-function itemImageLink(item: ItemRecord): string {
-  return asString(item.filename ?? asRecord(item.content).imageLink ?? item.imageLink);
+/** 文字可能在新结构的 content 字符串，或旧结构的 content.zh / content.en。 */
+function itemField(item: ItemRecord): 'content' | 'zh' | 'en' {
+  if (typeof item.content === 'string') return 'content';
+  const content = asRecord(item.content);
+  if (asString(content.zh) || !asString(content.en)) return 'zh';
+  return 'en';
 }
 
 function itemText(item: ItemRecord): string {
-  if (typeof item.content === 'string') return item.content;
-  return asString(asRecord(item.content).zh ?? item.zh);
+  const field = itemField(item);
+  if (field === 'content') return asString(item.content);
+  if (field === 'zh') return asString(asRecord(item.content).zh);
+  if (field === 'en') return asString(asRecord(item.content).en);
+  return asString(item.zh ?? item.en);
 }
 
+/** 写回原本读取的字段，避免把英文内容误写进 content.zh。 */
 function setItemText(item: ItemRecord, text: string): void {
-  if (typeof item.content === 'string' || !item.content || typeof item.content !== 'object') {
+  const field = itemField(item);
+  if (!item.content || typeof item.content !== 'object') {
     item.content = text;
   } else {
-    asRecord(item.content).zh = text;
+    asRecord(item.content)[field] = text;
   }
 }
 
@@ -178,8 +214,8 @@ export function collectDoneImages(jsonText: string): Set<string> {
   } catch {
     return done;
   }
-  extractItems(parsed).forEach((item) => {
-    itemImageLink(item)
+  extractEntries(parsed).forEach(({ filename }) => {
+    filename
       .split(',')
       .map((name) => name.trim())
       .filter(Boolean)
@@ -196,8 +232,8 @@ export function renderEditableText(jsonText: string): string {
   } catch {
     return '';
   }
-  return extractItems(parsed)
-    .map((item) => `### ${itemImageLink(item)}\n${itemText(item)}`)
+  return extractEntries(parsed)
+    .map(({ item, key }) => `### ${key}\n${itemText(item)}`)
     .filter((block) => block !== '### \n')
     .join('\n\n');
 }
@@ -219,15 +255,14 @@ export function applyEditableText(
   } catch {
     parsed = { chapters: [{ content: [] }] };
   }
-  const items = extractItems(parsed);
+  const entries = extractEntries(parsed);
   let updated = 0;
-  items.forEach((item) => {
-    const link = itemImageLink(item);
-    if (!blocks.has(link)) return;
-    setItemText(item, blocks.get(link) ?? '');
+  entries.forEach(({ item, key }) => {
+    if (!blocks.has(key)) return;
+    setItemText(item, blocks.get(key) ?? '');
     updated += 1;
   });
-  const known = new Set(items.map(itemImageLink));
+  const known = new Set(entries.map(({ key }) => key));
   return {
     json: JSON.stringify(parsed, null, 2),
     updated,

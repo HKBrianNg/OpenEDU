@@ -170,9 +170,16 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     try {
       const result = await adminCall<unknown>(dataApi, 'phone', 'readJson', { file: targetFile });
       const json = pickText(result, 'json', 'content', 'text');
+      const text = renderEditableText(json);
+      const count = text.split(/^### /m).length - 1;
+      const file = pickText(result, 'file') || `tmp/${targetFile}`;
       setContentJson(json);
-      setEditableText(renderEditableText(json));
-      setSavedFile(pickText(result, 'file') || `tmp/${targetFile}`);
+      setEditableText(text);
+      setSavedFile(file);
+      setStatus(`${t('dataAdmin.phone.resultLoaded', '已载入')}: ${file} · ${count}`);
+      if (json.trim() && count === 0) {
+        setError(`${file}: ${t('dataAdmin.phone.resultNoItems', '档里没有可编辑的条目，或 JSON 无法解析')}`);
+      }
     } catch (reason) {
       setError(`${t('dataAdmin.phone.aiLoadFailed')}: ${errorMessage(reason)}`);
     }

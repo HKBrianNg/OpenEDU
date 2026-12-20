@@ -40,6 +40,11 @@ type SpeakReadProps = {
   onToggle: () => void;
 };
 
+/** 标题本身为空时只显示占位文字（Chapter N / —），不显示朗读图标 */
+function hasTitleText(title?: { zh?: string; en?: string }): boolean {
+  return Boolean(String(title?.zh ?? '').trim() || String(title?.en ?? '').trim());
+}
+
 function ChapterPicker({
   content,
   onSelect,
@@ -141,7 +146,7 @@ function ChapterContentModal({
   chapterIndex: number;
   theme: ChapterTheme;
   imageUrl: (link: string) => string[];
-  readProps: (key: string, text: string, lang: SpeechLang, entry?: VoiceEntry) => SpeakReadProps;
+  readProps: (key: string, text: string, lang: SpeechLang, entry?: VoiceEntry, allowSpeak?: boolean) => SpeakReadProps;
   voiceEntryAt: (index: number | undefined, part: 'title' | 'content') => VoiceEntry | undefined;
   rowIndexes: ChapterRowIndexes | null;
   zhReadMode: 'zh' | 'yue';
@@ -175,7 +180,7 @@ function ChapterContentModal({
               {chapterIndex + 1}
             </div>
             <SpeakText
-              {...readProps(`${prefix}-chapter-title`, chapterTitleEn, 'en-US', chapterTitleEntry)}
+              {...readProps(`${prefix}-chapter-title`, chapterTitleEn, 'en-US', chapterTitleEntry, hasTitleText(chapter.title))}
               t={t}
               style={{ fontSize: 20, fontWeight: 700, color: '#222' }}
             />
@@ -207,73 +212,76 @@ function ChapterContentModal({
           </button>
         </div>
 
-        <div style={{ padding: '14px 24px 20px' }}>
-          {chapter.descriptionEn && (
-            <SpeakText
-              {...readProps(`${prefix}-chapter-desc-en`, displayText(chapter.descriptionEn), 'en-US', chapterContentEntry)}
-              t={t}
-              style={{ fontSize: 14, lineHeight: 1.7, color: '#333', ...multilineStyle }}
-            />
-          )}
-          {chapter.description && (
-            <SpeakText
-              {...readProps(`${prefix}-chapter-desc`, displayText(chapter.description), 'zh-CN', chapterContentEntry)}
-              t={t}
-              style={{ fontSize: 13, lineHeight: 1.7, color: '#666', ...multilineStyle }}
-            />
-          )}
-          <ImageRow links={imageUrls(chapter.imageLink)} width={240} urlsFor={imageUrl} />
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, minWidth: 0, padding: '14px 24px 20px' }}>
+            {chapter.descriptionEn && (
+              <SpeakText
+                {...readProps(`${prefix}-chapter-desc-en`, displayText(chapter.descriptionEn), 'en-US', chapterContentEntry)}
+                t={t}
+                style={{ fontSize: 14, lineHeight: 1.7, color: '#333', ...multilineStyle }}
+              />
+            )}
+            {chapter.description && (
+              <SpeakText
+                {...readProps(`${prefix}-chapter-desc`, displayText(chapter.description), 'zh-CN', chapterContentEntry)}
+                t={t}
+                style={{ fontSize: 13, lineHeight: 1.7, color: '#666', ...multilineStyle }}
+              />
+            )}
+            {(chapter.content || []).map((item, ii) => {
+              const zh = displayText(item.content?.zh);
+              const en = displayText(item.content?.en);
+              const itemRow = rowIndexes?.chapters[chapterIndex]?.items[ii];
+              const itemTitleEntry = voiceEntryAt(itemRow, 'title');
+              const itemContentEntry = voiceEntryAt(itemRow, 'content');
+              const itemTitleEn = item.title?.en || item.title?.zh || '—';
+              return (
+                <div
+                  key={ii}
+                  style={{ padding: '14px 0', borderTop: ii === 0 ? '1px solid #f0f0f0' : undefined }}
+                >
+                  <SpeakText
+                    {...readProps(`${prefix}-${ii}-title`, itemTitleEn, 'en-US', itemTitleEntry, hasTitleText(item.title))}
+                    t={t}
+                    style={{ fontSize: 15, fontWeight: 600, color: '#222' }}
+                  />
+                  {item.title?.zh && item.title?.en && (
+                    <SpeakText
+                      {...readProps(`${prefix}-${ii}-title-zh`, item.title.zh, 'zh-CN', itemTitleEntry)}
+                      t={t}
+                      style={{ fontSize: 12, color: '#999' }}
+                    />
+                  )}
+                  {en && (
+                    <SpeakText
+                      {...readProps(`${prefix}-${ii}-en`, en, 'en-US', itemContentEntry)}
+                      t={t}
+                      style={{ fontSize: 15, lineHeight: 1.7, color: '#333', ...multilineStyle }}
+                    />
+                  )}
+                  {zh && (
+                    <SpeakText
+                      {...readProps(`${prefix}-${ii}-zh`, zh, 'zh-CN', itemContentEntry)}
+                      t={t}
+                      style={{ fontSize: 14, lineHeight: 1.7, color: '#666', ...multilineStyle }}
+                    />
+                  )}
+                  <ImageRow
+                    links={imageUrls(item.content?.imageLink)}
+                    width={220}
+                    urlsFor={imageUrl}
+                  />
+                </div>
+              );
+            })}
 
-          {(chapter.content || []).map((item, ii) => {
-            const zh = displayText(item.content?.zh);
-            const en = displayText(item.content?.en);
-            const itemRow = rowIndexes?.chapters[chapterIndex]?.items[ii];
-            const itemTitleEntry = voiceEntryAt(itemRow, 'title');
-            const itemContentEntry = voiceEntryAt(itemRow, 'content');
-            const itemTitleEn = item.title?.en || item.title?.zh || '—';
-            return (
-              <div
-                key={ii}
-                style={{ padding: '14px 0', borderTop: ii === 0 ? '1px solid #f0f0f0' : undefined }}
-              >
-                <SpeakText
-                  {...readProps(`${prefix}-${ii}-title`, itemTitleEn, 'en-US', itemTitleEntry)}
-                  t={t}
-                  style={{ fontSize: 15, fontWeight: 600, color: '#222' }}
-                />
-                {item.title?.zh && item.title?.en && (
-                  <SpeakText
-                    {...readProps(`${prefix}-${ii}-title-zh`, item.title.zh, 'zh-CN', itemTitleEntry)}
-                    t={t}
-                    style={{ fontSize: 12, color: '#999' }}
-                  />
-                )}
-                {en && (
-                  <SpeakText
-                    {...readProps(`${prefix}-${ii}-en`, en, 'en-US', itemContentEntry)}
-                    t={t}
-                    style={{ fontSize: 15, lineHeight: 1.7, color: '#333', ...multilineStyle }}
-                  />
-                )}
-                {zh && (
-                  <SpeakText
-                    {...readProps(`${prefix}-${ii}-zh`, zh, 'zh-CN', itemContentEntry)}
-                    t={t}
-                    style={{ fontSize: 14, lineHeight: 1.7, color: '#666', ...multilineStyle }}
-                  />
-                )}
-                <ImageRow
-                  links={imageUrls(item.content?.imageLink)}
-                  width={220}
-                  urlsFor={imageUrl}
-                />
-              </div>
-            );
-          })}
-
-          {!chapter.description && (chapter.content || []).length === 0 && (
-            <EmptyHint text={t('books.kindergarten.noContent')} />
-          )}
+            {!chapter.description && (chapter.content || []).length === 0 && (
+              <EmptyHint text={t('books.kindergarten.noContent')} />
+            )}
+          </div>
+          <div style={{ flex: '0 0 280px', width: 280, padding: '14px 24px 20px 0' }}>
+            <ImageRow links={imageUrls(chapter.imageLink)} width={280} urlsFor={imageUrl} />
+          </div>
         </div>
       </div>
     </SheetModal>
@@ -494,7 +502,7 @@ export function BooksPage({
   );
 
   const readProps = useCallback(
-    (key: string, text: string, lang: SpeechLang, entry?: VoiceEntry): SpeakReadProps => {
+    (key: string, text: string, lang: SpeechLang, entry?: VoiceEntry, allowSpeak = true): SpeakReadProps => {
       // 中文块跟随页面读音设置：普通话读 _zh.mp3，粤语读 _yue.mp3；英文不变。
       const effectiveLang: SpeechLang = lang === 'zh-CN' && zhReadMode === 'yue' ? 'zh-HK' : lang;
       const audioUrl = audioUrlForEntry(entry, effectiveLang);
@@ -502,7 +510,7 @@ export function BooksPage({
         text,
         lang: effectiveLang,
         speaking: speakingKey === key,
-        canSpeak: Boolean(audioUrl) || speechSupported,
+        canSpeak: allowSpeak && (Boolean(audioUrl) || speechSupported),
         onToggle: () => toggleRead(key, text, effectiveLang, audioUrl),
       };
     },
@@ -804,6 +812,7 @@ export function BooksPage({
                         chapter.title?.en || chapter.title?.zh || `Chapter ${ci + 1}`,
                         'en-US',
                         voiceEntryAt(rowIndexes?.chapters[ci]?.top, 'title'),
+                        hasTitleText(chapter.title),
                       )}
                       t={t}
                       style={{ fontSize: 18, fontWeight: 700, color: '#222' }}
@@ -871,6 +880,7 @@ export function BooksPage({
                             item.title?.en || item.title?.zh || '—',
                             'en-US',
                             voiceEntryAt(itemRow, 'title'),
+                            hasTitleText(item.title),
                           )}
                           t={t}
                           style={{ fontSize: 15, fontWeight: 600, color: '#222' }}

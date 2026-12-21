@@ -1575,6 +1575,13 @@ function phoneTmpFile(params: Params): string {
   return fileName;
 }
 
+/** 攫取出的乾净配图只允许 1.jpg、2.jpg… 这类序号档名，写进同一个 openEDU/tmp。 */
+function phoneImageFile(params: Params): string {
+  const fileName = safeName(str(params, ['file', 'name', 'rel']), '');
+  if (!/^\d+\.jpe?g$/i.test(fileName)) throw new Error('invalidFileName');
+  return fileName.replace(/\.jpeg$/i, '.jpg');
+}
+
 /** 图片改名后同步结果 JSON 里的 filename / imageLink，否则续跑会把新图当成未处理。 */
 function replaceImageLinks(node: unknown, from: string, to: string): boolean {
   if (Array.isArray(node)) {
@@ -1757,6 +1764,19 @@ async function handlePhone(
       if (!existsSync(target)) return { json: '', file: `tmp/${fileName}` };
       const result = readTextCapped(target, ctx);
       return { ...result, json: result.text, file: `tmp/${fileName}` };
+    }
+
+    case 'saveImage': {
+      // 手动攫取图的成品：浏览器 canvas 输出 JPEG dataUrl，这里只解码落盘，不做图像处理。
+      const fileName = phoneImageFile(params);
+      const target = inside(inside(ctx.contentRoot, 'tmp'), fileName);
+      const decoded = decodeDataUrl(pick(params, ['dataUrl', 'data', 'image']), MAX_IMAGE);
+      if (decoded.mime !== 'image/jpeg' || decoded.buffer[0] !== 0xff || decoded.buffer[1] !== 0xd8) {
+        throw new Error('invalidImage');
+      }
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, decoded.buffer);
+      return { file: `tmp/${fileName}`, name: fileName, size: decoded.buffer.length };
     }
 
     case 'getThumb': {

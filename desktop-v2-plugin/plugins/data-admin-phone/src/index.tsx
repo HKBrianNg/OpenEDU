@@ -1,5 +1,5 @@
 import manifest from '../manifest.json';
-import type { DataAdminApi, PluginModule } from '../../../shared/pluginTypes';
+import type { ContentApi, DataAdminApi, PluginModule } from '../../../shared/pluginTypes';
 import { createT } from '../../../shared/dataAdmin/i18n';
 import { PhonePage } from '../../../shared/dataAdmin/PhonePage';
 
@@ -19,6 +19,10 @@ const plugin: PluginModule = {
     const dataApi = ctx.getApi<DataAdminApi>('data-admin-core');
     if (!dataApi) throw new Error(`${PLUGIN_ID} requires the platform data admin API`);
 
+    // 可选模型清单来自内容仓库 AI/models.json，插件不内置机型建议。
+    const contentApi = ctx.getApi<ContentApi>('content-core');
+    const modelsUrl = contentApi?.assetUrl('AI', 'models.json') ?? null;
+
     const t = createT(ctx);
     dataApi.registerDataEntry({
       id: PLUGIN_ID,
@@ -31,7 +35,7 @@ const plugin: PluginModule = {
       path: ROUTE,
       title: t(TITLE_KEY),
       component: ({ ctx: routeCtx }) => (
-        <PhonePage dataApi={dataApi} t={createT(routeCtx)} />
+        <PhonePage dataApi={dataApi} t={createT(routeCtx)} locale={routeCtx.locale} modelsUrl={modelsUrl} />
       ),
     });
 

@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/books-junior-encyclopedia",
+  "description": "Junior Encyclopedia book plugin for OpenEDU Desktop V2",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

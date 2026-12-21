@@ -1,0 +1,75 @@
+// 本插件自带翻译表与转译器；不引用 shared/books 的翻译表，便于旧书日后独立淘汰。
+import type { PluginContext, PluginLocale, PluginTranslate } from '../../../shared/pluginTypes';
+
+type Messages = Record<PluginLocale, Record<string, string>>;
+
+const messages: Messages = {
+  'zh-CN': {
+    'je.menu.title': '少年百科全书',
+    'je.menu.desc': '按章、节、条目逐层阅读图文内容，支持点击朗读。',
+    'je.loading': '正在加载图书内容…',
+    'je.loadFailed': '图书内容加载失败',
+    'je.notFound': '书单里找不到「少年百科全书」或其内容文件',
+    'je.refresh': '更新',
+    'je.root': '目录',
+    'je.back': '← 返回上一层',
+    'je.empty': '这一层暂无内容',
+    'je.sectionEmpty': '这一节的内容还没准备好',
+    'je.enter': '进入',
+    'je.unit': '个主题',
+    'je.read': '点击朗读',
+    'je.readZh': '朗读中文',
+    'je.readEn': '朗读英文',
+    'je.reading': '朗读中（再点停止）',
+    'je.imageAlt': '插图',
+  },
+  'zh-TW': {
+    'je.menu.title': '少年百科全書',
+    'je.menu.desc': '按章、節、條目逐層閱讀圖文內容，支援點擊朗讀。',
+    'je.loading': '正在載入圖書內容…',
+    'je.loadFailed': '圖書內容載入失敗',
+    'je.notFound': '書單裡找不到「少年百科全書」或其內容檔案',
+    'je.refresh': '更新',
+    'je.root': '目錄',
+    'je.back': '← 返回上一層',
+    'je.empty': '這一層暫無內容',
+    'je.sectionEmpty': '這一節的內容還沒準備好',
+    'je.enter': '進入',
+    'je.unit': '個主題',
+    'je.read': '點擊朗讀',
+    'je.readZh': '朗讀中文',
+    'je.readEn': '朗讀英文',
+    'je.reading': '朗讀中（再點停止）',
+    'je.imageAlt': '插圖',
+  },
+  en: {
+    'je.menu.title': 'Junior Encyclopedia',
+    'je.menu.desc': 'Browse chapters, sections and topics with illustrations and read-aloud.',
+    'je.loading': 'Loading book content…',
+    'je.loadFailed': 'Failed to load book content',
+    'je.notFound': 'Junior Encyclopedia or its content file is missing from the book list',
+    'je.refresh': 'Refresh',
+    'je.root': 'Contents',
+    'je.back': '← Back',
+    'je.empty': 'Nothing here yet',
+    'je.sectionEmpty': 'This section is not ready yet',
+    'je.enter': 'Open',
+    'je.unit': 'topics',
+    'je.read': 'Tap to read aloud',
+    'je.readZh': 'Read Chinese',
+    'je.readEn': 'Read English',
+    'je.reading': 'Reading (tap to stop)',
+    'je.imageAlt': 'Illustration',
+  },
+};
+
+export function createT(ctx: Pick<PluginContext, 'locale' | 't'>): PluginTranslate {
+  return (key, fallback) => {
+    const own = messages[ctx.locale]?.[key];
+    if (own) return own;
+    const platform = ctx.t(key);
+    const zh = messages['zh-CN'][key];
+    if (platform && platform !== key && platform !== zh) return platform;
+    return zh ?? fallback ?? key;
+  };
+}

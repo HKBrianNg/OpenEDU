@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+import type { PluginLocale } from '../pluginI18n';
 import type { AdminPageProps, PhoneFileEntry } from './adminTypes';
 import { adminCall, asRecord, asString, errorMessage, pickRows, pickText } from './adminApi';
 import {
@@ -7,15 +16,21 @@ import {
   DEFAULT_OLLAMA_URL,
   appendBookItems,
   applyEditableText,
+  applyExternalText,
+  chapterImageLink,
   collectDoneImages,
+  fetchInstalledModels,
   fetchVisionModels,
+  fetchVisionOptions,
   imageBase64,
+  pullVisionModel,
   readSetting,
   renderEditableText,
   transcribeImage,
   writeSetting,
   type OcrItem,
   type VisionModel,
+  type VisionOption,
 } from './phoneAi';
 import { StyledButton } from './ui';
 import { DataTable, Modal, PageFrame, ProgressLine, Select, SelectAllButton, inputStyle, mutedStyle, textareaStyle, toolbarStyle } from './uiAdmin';
@@ -79,7 +94,247 @@ function shrinkThumb(dataUrl: string, size = 168): Promise<string> {
   });
 }
 
-export function PhonePage({ dataApi, t }: AdminPageProps) {
+/* ────────────────── 手动攫取图：擦除文字/背景 → 置中 → 纯色背景 → JPG ────────────────── */
+
+interface ImageExtractTarget {
+  name: string;
+  src: string;
+  imageLink: string;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+const MAX_EDIT_SIDE = 1600;
+const ALPHA_THRESHOLD = 12;
+
+/** 依擦除后剩下的不透明像素取包围盒，等比缩到画布 90% 并置中，再叠纯色背景。 */
+function compositeCentered(mask: HTMLCanvasElement, background: string): string {
+  const { width, height } = mask;
+  const context = mask.getContext('2d');
+  if (!context || !width || !height) return '';
+  const pixels = context.getImageData(0, 0, width, height).data;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (pixels[(y * width + x) * 4 + 3] <= ALPHA_THRESHOLD) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return '';
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, width, height);
+  if (maxX < minX || maxY < minY) return out.toDataURL('image/jpeg', 0.9);
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+  const scale = Math.min((width * 0.9) / cropW, (height * 0.9) / cropH);
+  const drawW = cropW * scale;
+  const drawH = cropH * scale;
+  ctx.drawImage(mask, minX, minY, cropW, cropH, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
+  return out.toDataURL('image/jpeg', 0.9);
+}
+
+function ImageExtractModal({
+  dataApi,
+  t,
+  target,
+  onClose,
+  onSaved,
+}: {
+  dataApi: AdminPageProps['dataApi'];
+  t: AdminPageProps['t'];
+  target: ImageExtractTarget;
+  onClose: () => void;
+  onSaved: (file: string, dataUrl: string) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawing = useRef<Point | null>(null);
+  const [result, setResult] = useState('');
+  const [background, setBackground] = useState('#ffffff');
+  const [brush, setBrush] = useState(28);
+  const [mode, setMode] = useState<'brush' | 'rect'>('brush');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [savedFile, setSavedFile] = useState('');
+  const [showLarge, setShowLarge] = useState(false);
+
+  /** 原图先缩到 1600px 内再编辑，避免大图每次笔刷都扫描上千万像素。 */
+  const paintSource = useCallback((color: string) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const image = new Image();
+    image.onload = () => {
+      const scale = Math.min(1, MAX_EDIT_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      setResult(compositeCentered(canvas, color));
+    };
+    image.onerror = () => setError(t('dataAdmin.phone.imageLoadFailed', '图片读取失败'));
+    image.src = target.src;
+  }, [target.src, t]);
+
+  useEffect(() => { paintSource('#ffffff'); }, [paintSource]);
+
+  const render = (color: string) => {
+    if (canvasRef.current) setResult(compositeCentered(canvasRef.current, color));
+  };
+
+  const pointOf = (event: ReactPointerEvent<HTMLCanvasElement>): Point => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * (canvas.width / rect.width),
+      y: (event.clientY - rect.top) * (canvas.height / rect.height),
+    };
+  };
+
+  const erase = (from: Point, to: Point, rectangular: boolean) => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    if (rectangular) {
+      ctx.fillRect(
+        Math.min(from.x, to.x),
+        Math.min(from.y, to.y),
+        Math.abs(to.x - from.x),
+        Math.abs(to.y - from.y),
+      );
+    } else {
+      ctx.lineWidth = brush * 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = pointOf(event);
+    drawing.current = point;
+    if (mode === 'brush') erase(point, point, false);
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!drawing.current || mode !== 'brush') return;
+    const point = pointOf(event);
+    erase(drawing.current, point, false);
+    drawing.current = point;
+  };
+  const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!drawing.current) return;
+    const start = drawing.current;
+    const end = pointOf(event);
+    drawing.current = null;
+    if (mode === 'rect') erase(start, end, true);
+    render(background);
+  };
+
+  const save = async () => {
+    if (!target.imageLink || !result || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await adminCall<unknown>(dataApi, 'phone', 'saveImage', {
+        file: target.imageLink,
+        dataUrl: result,
+      });
+      const file = pickText(response, 'file') || `tmp/${target.imageLink}`;
+      setSavedFile(file);
+      onSaved(file, result);
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.imageSaveFailed', '保存图片失败')}: ${errorMessage(reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={`${t('dataAdmin.phone.imageExtract', '攫取图')} · ${target.name}`} onClose={onClose} width={1180}>
+      <div style={toolbarStyle}>
+        <Select
+          value={mode}
+          options={[
+            { value: 'brush', label: t('dataAdmin.phone.imageBrush', '擦除画笔') },
+            { value: 'rect', label: t('dataAdmin.phone.imageRect', '框选擦除') },
+          ]}
+          onChange={(value) => setMode(value === 'rect' ? 'rect' : 'brush')}
+          style={{ width: 140 }}
+        />
+        <span style={mutedStyle}>{t('dataAdmin.phone.imageBrushSize', '笔刷')}</span>
+        <input type="range" min={6} max={120} value={brush} onChange={(event) => setBrush(Number(event.target.value))} />
+        <span style={mutedStyle}>{brush}</span>
+        <span style={mutedStyle}>{t('dataAdmin.phone.imageBackground', '背景色')}</span>
+        <input type="color" value={background} onChange={(event) => { setBackground(event.target.value); render(event.target.value); }} />
+        <StyledButton onClick={() => paintSource(background)}>{t('dataAdmin.phone.imageReset', '还原')}</StyledButton>
+        <StyledButton variant="primary" onClick={() => void save()} disabled={busy || !result || !target.imageLink}>
+          {t('dataAdmin.phone.imageSave', '满意，保存 JPG')}
+        </StyledButton>
+      </div>
+      <div style={{ ...mutedStyle, marginBottom: 6 }}>
+        {t('dataAdmin.phone.imageHint', '左图用画笔或框选擦掉文字和背景，右边即时显示置中、换好背景的成品；满意再保存。')}
+      </div>
+      {!target.imageLink && <div style={{ color: '#c0392b', marginBottom: 6 }}>{t('dataAdmin.phone.imageNeedOcr', '请先执行 AI 文字擷取，让这张图对应一个章节。')}</div>}
+      {error && <div style={{ color: '#c0392b', marginBottom: 6 }}>{error}</div>}
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <canvas
+            ref={canvasRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={() => { drawing.current = null; }}
+            style={{ maxWidth: '100%', maxHeight: '64vh', cursor: 'crosshair', touchAction: 'none', border: '1px solid #ddd', borderRadius: 6 }}
+          />
+        </div>
+        <div style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
+          {result
+            ? <img src={result} alt={t('dataAdmin.phone.imageResult', '勾完的图')} style={{ maxWidth: '100%', maxHeight: '64vh', objectFit: 'contain', border: '1px solid #ddd', borderRadius: 6 }} />
+            : <span style={mutedStyle}>{t('dataAdmin.phone.imageResult', '勾完的图')}</span>}
+          <div style={{ ...toolbarStyle, justifyContent: 'center', marginTop: 6 }}>
+            <StyledButton disabled={!result} onClick={() => setShowLarge(true)}>{t('dataAdmin.phone.imageZoom', '放大成品')}</StyledButton>
+          </div>
+          <div style={mutedStyle}>{savedFile || `openEDU/tmp/${target.imageLink || '?.jpg'}`}</div>
+        </div>
+      </div>
+      {showLarge && result && (
+        <div
+          onClick={() => setShowLarge(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, cursor: 'zoom-out' }}
+        >
+          <img src={result} alt={t('dataAdmin.phone.imageResult', '勾完的图')} style={{ maxWidth: '96vw', maxHeight: '94vh', objectFit: 'contain' }} />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export function PhonePage({
+  dataApi,
+  t,
+  modelsUrl = null,
+  locale = 'zh-CN',
+}: AdminPageProps & { modelsUrl?: string | null; locale?: PluginLocale }) {
   const [dirPath, setDirPath] = useState('');
   const [dirInput, setDirInput] = useState('');
   const [files, setFiles] = useState<PhoneFileEntry[]>([]);
@@ -105,8 +360,13 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   const [resultDraft, setResultDraft] = useState('ocr.json');
   const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
   const [nameSort, setNameSort] = useState<'none' | 'asc' | 'desc'>('none');
+  const [extractTarget, setExtractTarget] = useState<ImageExtractTarget | null>(null);
+  const [extractPreview, setExtractPreview] = useState<{ file: string; src: string } | null>(null);
+  const [visionOptions, setVisionOptions] = useState<VisionOption[]>([]);
+  const [pulling, setPulling] = useState('');
   const resultTouched = useRef(false);
   const aiAbortRef = useRef<AbortController | null>(null);
+  const pullAbortRef = useRef<AbortController | null>(null);
 
   /** 默认按图片目录取名，固定落在 openEDU/tmp；用户可自行改档名。 */
   const defaultFile = useMemo(() => {
@@ -185,26 +445,66 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     }
   }, [dataApi, t, targetFile]);
 
-  const loadAiModels = useCallback(async () => {
+  const loadAiModels = useCallback(async (options: VisionOption[] = visionOptions) => {
     try {
-      const list = await fetchVisionModels(aiUrl);
-      setAiModels(list);
+      const [list, installed] = await Promise.all([
+        fetchVisionModels(aiUrl),
+        fetchInstalledModels(aiUrl),
+      ]);
+      // 清单里标注可看图的模型即使没宣告 vision capability 也要能选。
+      const allowed = new Set(options.map((item) => item.tag));
+      const extra = installed
+        .filter((name) => allowed.has(name) && !list.some((item) => item.name === name))
+        .map((name) => ({ name, size: 0 }));
+      const merged = [...list, ...extra];
+      setAiModels(merged);
       setAiModel((previous) =>
-        list.some((item) => item.name === previous) ? previous : list[0]?.name ?? '',
+        merged.some((item) => item.name === previous) ? previous : merged[0]?.name ?? '',
       );
-      setStatus(`${t('dataAdmin.phone.aiModelsLoaded')}: ${list.length}`);
+      setStatus(`${t('dataAdmin.phone.aiModelsLoaded')}: ${merged.length}`);
     } catch (reason) {
       setAiModels([]);
       setError(`${t('dataAdmin.phone.aiModelsFailed')}: ${errorMessage(reason)}`);
     }
-  }, [aiUrl, t]);
+  }, [aiUrl, t, visionOptions]);
+
+  const startPull = async () => {
+    const tag = aiModel;
+    if (!tag || pulling || aiModels.some((item) => item.name === tag)) return;
+    const controller = new AbortController();
+    pullAbortRef.current = controller;
+    setPulling(tag);
+    setError('');
+    try {
+      await pullVisionModel(aiUrl, tag, (progress) => {
+        const percent = progress.total && typeof progress.completed === 'number'
+          ? ` ${Math.round((progress.completed / progress.total) * 100)}%`
+          : '';
+        setStatus(`${t('dataAdmin.phone.modelPulling')}: ${tag}${progress.status ? ` · ${progress.status}` : ''}${percent}`);
+      }, controller.signal);
+      await loadAiModels();
+      setAiModel(tag);
+      setStatus(`${t('dataAdmin.phone.modelPulled')}: ${tag}`);
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setError(`${t('dataAdmin.phone.modelPullFailed')}: ${errorMessage(reason)}`);
+      }
+    } finally {
+      pullAbortRef.current = null;
+      setPulling('');
+    }
+  };
 
   useEffect(() => {
     void loadState();
   }, [loadState]);
 
   useEffect(() => {
-    void loadAiModels();
+    void (async () => {
+      const options = await fetchVisionOptions(modelsUrl, locale);
+      setVisionOptions(options);
+      await loadAiModels(options);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => writeSetting(AI_MODEL_KEY, aiModel), [aiModel]);
@@ -259,6 +559,19 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   }, [files, nameSort]);
   const selectedFiles = useMemo(() => sortedFiles.filter((file) => selectedKeys.includes(file.file)), [sortedFiles, selectedKeys]);
 
+  const installedNames = useMemo(() => new Set(aiModels.map((item) => item.name)), [aiModels]);
+  const selectedInstalled = installedNames.has(aiModel);
+  const selectedOption = useMemo(() => visionOptions.find((item) => item.tag === aiModel), [visionOptions, aiModel]);
+  const modelChoices = useMemo(() => [
+    ...aiModels.map((item) => ({ value: item.name, label: `${t('dataAdmin.phone.modelInstalled')} · ${item.name}` })),
+    ...visionOptions
+      .filter((item) => !installedNames.has(item.tag))
+      .map((item) => ({
+        value: item.tag,
+        label: `${t('dataAdmin.phone.modelAvailable')} · ${item.tag}${item.size ? ` (${item.size})` : ''}${item.label ? ` — ${item.label}` : ''}`,
+      })),
+  ], [aiModels, visionOptions, installedNames, t]);
+
   const applySaveDir = async () => {
     const dir = dirInput.trim();
     if (!dir) return;
@@ -278,8 +591,8 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
   /** 大模型批量文字攫取：原图逐张识别，结果即时写进 openEDU/tmp 的 JSON，中断后可续跑。 */
   const runAiOcr = async () => {
     if (aiRunning || busy) return;
-    if (!aiModel) {
-      setError(t('dataAdmin.phone.aiNoModel'));
+    if (!aiModel || !installedNames.has(aiModel)) {
+      setError(t('dataAdmin.phone.modelNotInstalled'));
       return;
     }
     const targets = selectedFiles.filter((file) => IMAGE_RE.test(file.name));
@@ -289,7 +602,6 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     }
 
     const outputFile = commitResultName();
-    const bookTitle = outputFile.replace(/\.json$/i, '');
     const readTarget = () => adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
     const writeTarget = (json: string) =>
       adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json });
@@ -332,7 +644,7 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
         if (!encoded) throw new Error('ollama.badImage');
         const result = await transcribeImage(aiUrl, aiModel, encoded, controller.signal);
         const items: OcrItem[] = [{ filename: file.name, content: result.text }];
-        json = appendBookItems(json, items, bookTitle);
+        json = appendBookItems(json, items);
         await writeTarget(json);
         setContentJson(json);
         setEditableText(renderEditableText(json));
@@ -390,6 +702,36 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
       );
     } catch (reason) {
       setError(`${t('dataAdmin.phone.saveFail', 'Save failed')}: ${errorMessage(reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 右栏贴的是外部（元宝等）识别结果时，以它为准建成/更新章节 JSON。 */
+  const applyExternal = async () => {
+    if (busy || aiRunning) return;
+    setBusy(true);
+    setError('');
+    try {
+      const outputFile = commitResultName();
+      const result = await adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
+      const json = pickText(result, 'json', 'content', 'text');
+      const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
+      const applied = applyExternalText(json, editableText, filenames);
+      if (!applied.updated && !applied.added) {
+        setError(t('dataAdmin.phone.externalEmpty', '没有可解析的文字区块；请用 ### 图片名 分块，或只选一张图贴纯文字。'));
+        return;
+      }
+      const saved = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: applied.json });
+      setContentJson(applied.json);
+      setEditableText(renderEditableText(applied.json));
+      setSavedFile(pickText(saved, 'file', 'path') || `tmp/${outputFile}`);
+      setStatus(
+        `${t('dataAdmin.phone.externalDone', '已写入章节')}: ${t('dataAdmin.phone.aiUpdated')} ${applied.updated}` +
+          ` · ${t('dataAdmin.phone.externalAdded', '新增章节')} ${applied.added}`,
+      );
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.externalFailed', '写入失败')}: ${errorMessage(reason)}`);
     } finally {
       setBusy(false);
     }
@@ -474,6 +816,31 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
     }
   };
 
+  /** 选一张图进入手动攫取图，成品档名取该图在 JSON 里对应章节的 imageLink。 */
+  const openImageExtract = async () => {
+    const file = selectedFiles[0];
+    if (!file || !IMAGE_RE.test(file.name) || busy || aiRunning) return;
+    setError('');
+    try {
+      const [raw, jsonResult] = await Promise.all([
+        adminCall<unknown>(dataApi, 'phone', 'readImage', { file: file.file }),
+        adminCall<unknown>(dataApi, 'phone', 'readJson', { file: targetFile }),
+      ]);
+      const src = dataUrlFrom(raw);
+      if (!src) throw new Error('emptyImage');
+      const json = pickText(jsonResult, 'json', 'content', 'text');
+      setContentJson(json);
+      setExtractTarget({ name: file.name, src, imageLink: chapterImageLink(json, file.name) });
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.imageLoadFailed', '图片读取失败')}: ${errorMessage(reason)}`);
+    }
+  };
+
+  const onImageSaved = (file: string, dataUrl: string) => {
+    setExtractPreview({ file, src: dataUrl });
+    setStatus(`${t('dataAdmin.phone.imageSaved', '已保存图片')}: ${file}`);
+  };
+
   const fileColumns: Array<{ key: string; title: string; width?: number; render: (file: PhoneFileEntry) => ReactNode }> = [
     {
       key: 'thumb',
@@ -538,16 +905,20 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
             </div>
             <div style={toolbarStyle}>
               <span style={mutedStyle}>{t('dataAdmin.phone.aiModel')}</span>
-              <Select
-                value={aiModel}
-                options={aiModels.map((item) => ({ value: item.name, label: item.name }))}
-                onChange={setAiModel}
-                style={{ width: 180 }}
-              />
-              <StyledButton onClick={() => void loadAiModels()} disabled={aiRunning}>{t('dataAdmin.phone.aiRefreshModels')}</StyledButton>
-              <StyledButton variant="primary" onClick={() => void runAiOcr()} disabled={busy || aiRunning || !aiModel || selectedKeys.length === 0}>{t('dataAdmin.phone.aiExtract')}</StyledButton>
+              <Select value={aiModel} options={modelChoices} onChange={setAiModel} style={{ width: 420 }} />
+              <StyledButton onClick={() => void loadAiModels()} disabled={aiRunning || Boolean(pulling)}>{t('dataAdmin.phone.aiRefreshModels')}</StyledButton>
+              {aiModel && !selectedInstalled && (
+                <StyledButton onClick={() => void startPull()} disabled={aiRunning || Boolean(pulling)}>{t('dataAdmin.phone.modelPull')}</StyledButton>
+              )}
+              {pulling && <StyledButton onClick={() => pullAbortRef.current?.abort()}>{t('dataAdmin.phone.modelPullStop')}</StyledButton>}
+              <StyledButton variant="primary" onClick={() => void runAiOcr()} disabled={busy || aiRunning || Boolean(pulling) || !aiModel || !selectedInstalled || selectedKeys.length === 0}>{t('dataAdmin.phone.aiExtract')}</StyledButton>
               {aiRunning && <StyledButton onClick={stopAiOcr}>{t('dataAdmin.phone.aiStop')}</StyledButton>}
             </div>
+            {selectedOption && (
+              <div style={mutedStyle}>
+                {selectedOption.label}{selectedOption.size ? ` · ${selectedOption.size}` : ''}{selectedOption.ram ? ` · ${t('dataAdmin.phone.modelRam')} ${selectedOption.ram}` : ''}{selectedOption.ocr ? ` · ${t('dataAdmin.phone.modelOcr')}` : ''}{selectedOption.hint ? ` — ${selectedOption.hint}` : ''}
+              </div>
+            )}
             <div style={toolbarStyle}>
               <span style={mutedStyle}>{t('dataAdmin.phone.aiUrl')}</span>
               <input style={{ ...inputStyle, flex: 1 }} value={aiUrl} onChange={(event) => setAiUrl(event.target.value)} />
@@ -561,6 +932,12 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
                     ? t('dataAdmin.phone.sortNameDesc', '名称 ↓')
                     : t('dataAdmin.phone.sortName', '按名称排序')}
               </StyledButton>
+            </div>
+            <div style={toolbarStyle}>
+              <StyledButton onClick={() => void openImageExtract()} disabled={busy || aiRunning || selectedFiles.length !== 1}>
+                {t('dataAdmin.phone.imageExtract', '攫取图')}
+              </StyledButton>
+              <span style={mutedStyle}>{t('dataAdmin.phone.imageToolbarHint', '选一张图 → 擦掉文字与背景 → 纯色背景置中 → 满意保存 JPG')}</span>
             </div>
             <div style={mutedStyle}>{t('dataAdmin.phone.aiNote')}</div>
             {!aiModels.length && <div style={mutedStyle}>{t('dataAdmin.phone.aiNoModel')}</div>}
@@ -593,11 +970,19 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
             <textarea style={{ ...textareaStyle, flex: 1, minHeight: 180, resize: 'none' }} value={editableText} onChange={(event) => setEditableText(event.target.value)} />
             <div style={toolbarStyle}>
               <StyledButton variant="primary" onClick={() => void saveJson()} disabled={busy || aiRunning}>{t('dataAdmin.phone.saveJson', '保存 JSON')}</StyledButton>
+              <StyledButton onClick={() => void applyExternal()} disabled={busy || aiRunning}>{t('dataAdmin.phone.externalApply', '用元宝文字生成 JSON')}</StyledButton>
               <StyledButton onClick={() => void loadResult()} disabled={aiRunning}>{t('dataAdmin.phone.aiReload')}</StyledButton>
               <StyledButton onClick={() => setEditableText('')}>{t('dataAdmin.phone.aiClear')}</StyledButton>
               <StyledButton onClick={() => setZoomOpen(true)}>{t('dataAdmin.phone.zoomEdit', '放大编辑')}</StyledButton>
             </div>
+            <div style={mutedStyle}>{t('dataAdmin.phone.externalHint', '把元宝识别的文字按 ### 图片名（或 ### 1、### 2）贴在上面，点「用元宝文字生成 JSON」；中文进 zh、英文进 en，新章节自动编号 1.jpg…')}</div>
             <div style={mutedStyle}>{savedFile || ''}</div>
+            {extractPreview && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <img src={extractPreview.src} alt={extractPreview.file} style={{ width: 120, height: 120, objectFit: 'contain', border: '1px solid #ddd', borderRadius: 6, cursor: 'pointer' }} onClick={() => setZoomImage({ name: extractPreview.file, src: extractPreview.src })} />
+                <span style={mutedStyle}>{t('dataAdmin.phone.imageResult', '勾完的图')} · {extractPreview.file}</span>
+              </div>
+            )}
             {logText && <textarea readOnly style={{ ...textareaStyle, height: 100 }} value={logText} />}
           </div>
         </div>
@@ -611,6 +996,15 @@ export function PhonePage({ dataApi, t }: AdminPageProps) {
             />
           </div>
         </Modal>
+      )}
+      {extractTarget && (
+        <ImageExtractModal
+          dataApi={dataApi}
+          t={t}
+          target={extractTarget}
+          onClose={() => setExtractTarget(null)}
+          onSaved={onImageSaved}
+        />
       )}
       {zoomOpen && (
         <Modal title={t('dataAdmin.phone.zoomEdit', '放大编辑')} onClose={() => setZoomOpen(false)} width={960}>

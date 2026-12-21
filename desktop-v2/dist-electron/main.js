@@ -1806,6 +1806,11 @@ function phoneTmpFile(params) {
   if (!/\.json$/i.test(fileName)) throw new Error("invalidFileName");
   return fileName;
 }
+function phoneImageFile(params) {
+  const fileName = safeName(str(params, ["file", "name", "rel"]), "");
+  if (!/^\d+\.jpe?g$/i.test(fileName)) throw new Error("invalidFileName");
+  return fileName.replace(/\.jpeg$/i, ".jpg");
+}
 function replaceImageLinks(node, from, to) {
   if (Array.isArray(node)) {
     return node.reduce((changed2, item) => replaceImageLinks(item, from, to) || changed2, false);
@@ -1960,6 +1965,17 @@ async function handlePhone(action, params, ctx) {
       if (!existsSync(target)) return { json: "", file: `tmp/${fileName}` };
       const result = readTextCapped(target, ctx);
       return { ...result, json: result.text, file: `tmp/${fileName}` };
+    }
+    case "saveImage": {
+      const fileName = phoneImageFile(params);
+      const target = inside(inside(ctx.contentRoot, "tmp"), fileName);
+      const decoded = decodeDataUrl(pick(params, ["dataUrl", "data", "image"]), MAX_IMAGE);
+      if (decoded.mime !== "image/jpeg" || decoded.buffer[0] !== 255 || decoded.buffer[1] !== 216) {
+        throw new Error("invalidImage");
+      }
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, decoded.buffer);
+      return { file: `tmp/${fileName}`, name: fileName, size: decoded.buffer.length };
     }
     case "getThumb": {
       const file = phoneResolve(ctx, str(params, ["file", "rel"]));

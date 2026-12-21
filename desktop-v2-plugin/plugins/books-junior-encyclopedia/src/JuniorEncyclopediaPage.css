@@ -1,0 +1,225 @@
+/* 少年百科全书插件专用样式；随单一 bundle 注入 <style>，不影响其它页面。 */
+.je {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 4px 0 24px;
+  color: #1f2937;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.je *,
+.je *::before,
+.je *::after {
+  box-sizing: border-box;
+}
+
+.je-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, #0f766e 0%, #0ea5e9 60%, #6366f1 100%);
+  box-shadow: 0 10px 26px rgba(14, 165, 233, 0.18);
+  color: #fff;
+}
+.je-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+.je-crumbs__item {
+  display: inline-flex;
+  align-items: center;
+}
+.je-crumbs__sep {
+  margin: 0 6px;
+  opacity: 0.6;
+}
+.je-crumb {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.je-crumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.je-crumb--active {
+  font-weight: 700;
+  color: #fff;
+}
+.je-bar__right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.je-count {
+  font-size: 12px;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+.je-btn {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.je-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+}
+.je-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.je-back {
+  margin: 12px 0 0;
+  border: 0;
+  background: transparent;
+  color: #0f766e;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.je-back:hover {
+  text-decoration: underline;
+}
+
+.je-state {
+  padding: 22px 18px;
+  text-align: center;
+  color: #64748b;
+  font-size: 14px;
+}
+.je-state--error {
+  color: #b91c1c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  border-radius: 12px;
+  background: #fef2f2;
+}
+.je-state--error .je-btn {
+  color: #fff;
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.je-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+.je-card {
+  display: flex;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+  min-height: 150px;
+  align-items: flex-start;
+}
+.je-card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.je-card__heading {
+  margin: 0 0 12px;
+}
+.je-card__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #0f172a;
+}
+.je-card__title-en {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #64748b;
+}
+.je-card__text {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  color: #334155;
+  flex: 0 0 auto;
+}
+.je-card__text--en {
+  padding-top: 14px;
+  border-top: 1px dashed #e2e8f0;
+  color: #475569;
+  font-size: 13.5px;
+}
+.je-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.je-btn--speak,
+.je-btn--enter {
+  color: #0f766e;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  font-size: 12px;
+  padding: 5px 10px;
+}
+.je-btn--speak:hover:not(:disabled),
+.je-btn--enter:hover:not(:disabled) {
+  background: #ccfbf1;
+}
+.je-card__img {
+  flex: 0 0 400px;
+  width: 400px;
+  height: auto;
+  align-self: flex-start;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+@media (max-width: 900px) {
+  .je-grid {
+    grid-template-columns: 1fr;
+  }
+  .je-card__img {
+    flex-basis: 300px;
+    width: 300px;
+  }
+}
+@media (max-width: 560px) {
+  .je-card {
+    flex-direction: column;
+  }
+  .je-card__img {
+    flex-basis: auto;
+    width: 100%;
+  }
+}

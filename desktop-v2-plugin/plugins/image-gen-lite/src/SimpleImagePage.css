@@ -1,0 +1,218 @@
+/* 极简本机文生图插件样式：随 bundle 注入 <style>，不影响平台其它页面。 */
+
+.simple-image {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 4px 0 16px;
+  color: #1f2937;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.simple-image *,
+.simple-image *::before,
+.simple-image *::after {
+  box-sizing: border-box;
+}
+
+.si-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background: linear-gradient(120deg, #0ea5e9 0%, #6366f1 60%, #a855f7 100%);
+  box-shadow: 0 10px 26px rgba(14, 165, 233, 0.22);
+  color: #fff;
+}
+.si-head__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.si-head__logo {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 26px;
+}
+.si-head__brand h2 {
+  margin: 0 0 3px;
+  font-size: 19px;
+  font-weight: 700;
+}
+.si-head__brand p {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.si-head__server {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.si-head__server label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.si-head__server input {
+  width: 210px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+}
+.si-status {
+  padding: 6px 10px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+}
+.si-status--on {
+  background: rgba(16, 185, 129, 0.28);
+}
+
+.si-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+.si-card {
+  padding: 18px;
+  border: 1px solid #e9edf5;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(31, 41, 55, 0.04);
+}
+.si-textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #e9edf5;
+  border-radius: 12px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 15px;
+  font-family: inherit;
+  line-height: 1.6;
+  resize: vertical;
+  outline: none;
+}
+.si-textarea:focus {
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+.si-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.si-btn {
+  border: 1px solid #e9edf5;
+  border-radius: 10px;
+  background: #fff;
+  color: #374151;
+  font-size: 13px;
+  font-family: inherit;
+  padding: 9px 18px;
+  cursor: pointer;
+}
+.si-btn:hover:not(:disabled) {
+  border-color: #c7d2fe;
+  background: #f5f6ff;
+}
+.si-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.si-btn--ghost {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+.si-btn--primary {
+  border: none;
+  background: linear-gradient(120deg, #6366f1, #a855f7);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 11px 34px;
+  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.26);
+}
+.si-btn--stop {
+  border: none;
+  background: #ef4444;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 11px 34px;
+}
+.si-chip {
+  padding: 5px 12px;
+  border-radius: 99px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 12px;
+}
+.si-error {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  word-break: break-word;
+}
+.si-error small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.si-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.si-result img {
+  max-width: 100%;
+  max-height: min(60vh, 600px);
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid #e9edf5;
+}
+.si-result__empty {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 220px;
+  border: 1px dashed #d7dceb;
+  border-radius: 14px;
+  background: #fafbff;
+  text-align: center;
+}
+.si-result__empty span {
+  font-size: 44px;
+  opacity: 0.55;
+}
+.si-result__empty p {
+  margin: 0;
+  font-size: 12px;
+  color: #8a94a6;
+}

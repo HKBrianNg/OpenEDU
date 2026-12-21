@@ -1,0 +1,27 @@
+{
+  "id": "image-gen-lite",
+  "name": "Simple Local Text to Image",
+  "nameI18n": {
+    "zh-CN": "极简本机文生图",
+    "zh-TW": "極簡本機文生圖",
+    "en": "Simple Local Text to Image"
+  },
+  "version": "1.0.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "输入一段文字，交给本机 sd-server 生成图片。不用工作流、不用挑模型。",
+  "descriptionI18n": {
+    "zh-CN": "输入一段文字，交给本机 sd-server 生成图片。不用工作流、不用挑模型。",
+    "zh-TW": "輸入一段文字，交給本機 sd-server 產生圖片。不用工作流、不用挑模型。",
+    "en": "Type some text and let a local sd-server generate the image. No workflows, no model picking."
+  },
+  "icon": "🎨",
+  "downloads": 0,
+  "rating": 4.8,
+  "ratingCount": 1,
+  "publishedAt": "2026-12-21",
+  "lastUpdated": "2026-12-21",
+  "categories": ["data-admin", "management"],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

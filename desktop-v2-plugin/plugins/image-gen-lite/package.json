@@ -1,0 +1,8 @@
+{
+  "name": "@openedu/image-gen-lite",
+  "description": "Minimal local text-to-image tool for OpenEDU Desktop V2, backed by sd-server",
+  "type": "module",
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

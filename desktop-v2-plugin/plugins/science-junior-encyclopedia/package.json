@@ -1,8 +1,0 @@
-{
-  "name": "@openedu/science-junior-encyclopedia",
-  "description": "Junior encyclopedia plugin for OpenEDU Desktop V2",
-  "type": "module",
-  "peerDependencies": {
-    "react": "18.3.1"
-  }
-}

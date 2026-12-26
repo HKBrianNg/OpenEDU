@@ -34,6 +34,7 @@ import {
   pullVisionModel,
   readSetting,
   renderEditableText,
+  templateLayout,
   transcribeImage,
   translateBookEnglish,
   translateToEnglish,
@@ -627,6 +628,7 @@ export function PhonePage({
   const installedNames = useMemo(() => new Set(aiModels.map((item) => item.name)), [aiModels]);
   const selectedInstalled = installedNames.has(aiModel);
   const selectedOption = useMemo(() => visionOptions.find((item) => item.tag === aiModel), [visionOptions, aiModel]);
+  const templateInfo = useMemo(() => templateLayout(templateRaw), [templateRaw]);
   const modelChoices = useMemo(() => [
     ...aiModels.map((item) => ({ value: item.name, label: `${t('dataAdmin.phone.modelInstalled')} · ${item.name}` })),
     ...visionOptions
@@ -1078,7 +1080,9 @@ export function PhonePage({
               {templatePath && (
                 <span style={mutedStyle}>
                   {templateRaw
-                    ? t('dataAdmin.phone.templateHint', '按模板章节格式生成；中文写 zh 与 zh-TW，英文写 en')
+                    ? templateInfo.blueprint
+                      ? t('dataAdmin.phone.templateBlueprintHint', '按 sections 细目模板逐图复制；文字首行当 title，其余写 content，中文写 zh 与 zh-TW，英文写 en')
+                      : t('dataAdmin.phone.templateHint', '按模板条目格式生成；中文写 zh 与 zh-TW，英文写 en')
                     : t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板')}
                 </span>
               )}

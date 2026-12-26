@@ -45,6 +45,38 @@ function chapterList(book: Dict): Dict[] {
   return Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
 }
 
+/** 模板条目容器：书本目录用 chapters，章内细目（chapterDetail.json）用 sections。 */
+type TemplateKey = 'chapters' | 'sections';
+
+interface TemplateRows {
+  key: TemplateKey;
+  rows: Dict[];
+}
+
+/** 返回的是原数组引用，因此往 rows 里 push 就等于写回 JSON 对象。 */
+function templateRows(book: Dict): TemplateRows {
+  for (const key of ['chapters', 'sections'] as const) {
+    if (Array.isArray(book[key])) return { key, rows: book[key] as Dict[] };
+  }
+  return { key: 'chapters', rows: [] };
+}
+
+/** 模板结构的特徵：正文放在 title.content 对象，旧课程格式则是 content 数组。 */
+function isTemplateRows(rows: Dict[]): boolean {
+  const content = dict(dict(rows[0]).title).content;
+  return rows.length > 0 && Boolean(content) && typeof content === 'object' && !Array.isArray(content);
+}
+
+/** 所有条目都没写 image 时，第一条就是蓝本：每张来源图复制一份再填文字。 */
+function templateBlueprint(rows: Dict[]): Dict | null {
+  if (!isTemplateRows(rows) || rows.some((row) => asString(row.image).trim())) return null;
+  return rows[0];
+}
+
+function cloneDict(value: Dict): Dict {
+  return JSON.parse(JSON.stringify(value)) as Dict;
+}
+
 /** 统一旧 [{filename,content}]、旧课程结构与新结构，保留原有其它字段。 */
 function toBook(parsed: unknown): Dict {
   if (Array.isArray(parsed)) {
@@ -316,7 +348,7 @@ export interface TranslateResult {
   failed: string[];
 }
 
-/** 逐条为「已攫取、中文非空、英文为空」的章节补英文；不覆盖已有英文，不做简繁转换。 */
+/** 逐条为「已攫取、中文非空、英文为空」的标题与正文补英文；不覆盖已有英文，不做简繁转换。 */
 export async function translateBookEnglish(
   jsonText: string,
   translate: (chinese: string, signal?: AbortSignal) => Promise<string>,
@@ -330,7 +362,7 @@ export async function translateBookEnglish(
     return { json: jsonText, translated: 0, skipped: 0, failed: [] };
   }
   const book = dict(parsed);
-  const chapters = Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
+  const chapters = templateRows(book).rows;
   const targets: Array<{
     key: string;
     zh: string;
@@ -341,10 +373,20 @@ export async function translateBookEnglish(
     const title = dict(chapter.title);
     const templateContent = title.content;
     if (templateContent && typeof templateContent === 'object' && !Array.isArray(templateContent)) {
-      if (!asString(chapter.filename)) return;
       const content = dict(templateContent);
+      const key = asString(chapter.filename) || asString(chapter.image) || `chapter-${ci + 1}`;
+      // 模板细目的标题（攫取文字首行）与正文各自单独补英文，不覆盖已有英文。
+      const titleZh = asString(title.zh) || asString(title['zh-TW']);
+      if (titleZh && 'en' in title) {
+        targets.push({
+          key: `${key} (title)`,
+          zh: titleZh,
+          set: (english) => { title.en = english; },
+          hasEn: () => Boolean(asString(title.en)),
+        });
+      }
       targets.push({
-        key: asString(chapter.filename) || `chapter-${ci + 1}`,
+        key,
         zh: asString(content.zh) || asString(content['zh-TW']),
         set: (english) => { content.en = english; },
         hasEn: () => Boolean(asString(content.en)),
@@ -433,8 +475,36 @@ export async function fetchTemplateText(url: string): Promise<string> {
   return response.text();
 }
 
-/** 现有结果已是模板形态就续用，否则（空文件、旧课程格式）从模板骨架重建。 */
-function templateBook(jsonText: string, templateText: string): Dict | null {
+export interface TemplateLayout {
+  /** 模板条目容器键 */
+  key: TemplateKey;
+  /** 模板声明的 image 档名；蓝本模板为空 */
+  images: string[];
+  /** 所有条目都没写 image，第一条当蓝本逐图复制 */
+  blueprint: boolean;
+}
+
+/** 模板形态：固定 chapters、固定 sections，或 chapterDetail.json 这类可复制的细目蓝本。 */
+export function templateLayout(templateText: string): TemplateLayout {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(templateText);
+  } catch {
+    return { key: 'chapters', images: [], blueprint: false };
+  }
+  const { key, rows } = templateRows(dict(parsed));
+  const images = rows.map((row) => asString(row.image).trim()).filter(Boolean);
+  return { key, images, blueprint: Boolean(templateBlueprint(rows)) };
+}
+
+interface TemplateBook {
+  book: Dict;
+  key: TemplateKey;
+  blueprint: Dict | null;
+}
+
+/** 现有结果已是同形态模板就续用，否则（空文件、旧课程格式、换了模板）从模板骨架重建。 */
+function templateBook(jsonText: string, templateText: string): TemplateBook | null {
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(jsonText);
@@ -447,22 +517,40 @@ function templateBook(jsonText: string, templateText: string): Dict | null {
   } catch {
     return null;
   }
+  const skeleton = dict(template);
+  const { key, rows } = templateRows(skeleton);
+  const blueprint = templateBlueprint(rows);
   const current = dict(parsed);
-  const currentChapters = Array.isArray(current.chapters) ? (current.chapters as Dict[]) : [];
-  const firstContent = dict(dict(currentChapters[0]).title).content;
-  const isTemplateShape =
-    currentChapters.length > 0 &&
-    firstContent !== null &&
-    typeof firstContent === 'object' &&
-    !Array.isArray(firstContent);
-  return isTemplateShape ? current : dict(template);
+  const currentRows = templateRows(current);
+  if (currentRows.key === key && isTemplateRows(currentRows.rows)) {
+    return { book: current, key, blueprint };
+  }
+  const book = { ...skeleton };
+  // 蓝本只作复制样板，不能把空白条目留在结果里。
+  if (blueprint) book[key] = [];
+  return { book, key, blueprint };
 }
 
 function fileStem(name: string): string {
   return name.trim().replace(/\.[^./\\]+$/, '').toLowerCase();
 }
 
-/** 模板落位只认 chapters[].image：全档名或去扩展名主干相同、忽略大小写。 */
+/** 图片名去扩展名后拼成 section 档名，保留原大小写（内容仓库用中文档名）。 */
+function sectionFileName(filename: string): string {
+  const stem = filename.trim().replace(/\.[^./\\]+$/, '');
+  return stem ? `${stem}.json` : '';
+}
+
+/** 蓝本细目：攫取文字第一行是标题，其余才是正文。 */
+function splitTitleText(text: string): { title: string; body: string } {
+  const value = text.replace(/\r\n?/g, '\n').replace(/^\s*\n+/, '').trim();
+  const index = value.indexOf('\n');
+  return index < 0
+    ? { title: value, body: '' }
+    : { title: value.slice(0, index).trim(), body: value.slice(index + 1).replace(/^\n+/, '').trim() };
+}
+
+/** 模板落位只认条目 image：全档名或去扩展名主干相同、忽略大小写。 */
 function sameTemplateImage(image: string, filename: string): boolean {
   const name = filename.trim().toLowerCase();
   const target = image.trim().toLowerCase();
@@ -471,51 +559,63 @@ function sameTemplateImage(image: string, filename: string): boolean {
   return target === name || (Boolean(stem) && fileStem(target) === stem);
 }
 
-function matchingChapter(chapters: Dict[], item: OcrItem): Dict | undefined {
-  return chapters.find((chapter) => sameTemplateImage(asString(chapter.image), item.filename));
-}
-
-/** 模板里所有章节的 image 档名，供 UI 在识别前检查图片是否对应得上。 */
+/** 模板里所有条目的 image 档名，供 UI 在识别前检查图片是否对应得上。 */
 export function templateImages(templateText: string): string[] {
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(templateText);
-  } catch {
-    return [];
-  }
-  const chapters = Array.isArray(dict(parsed).chapters) ? (dict(parsed).chapters as Dict[]) : [];
-  return chapters.map((chapter) => asString(chapter.image).trim()).filter(Boolean);
+  return templateLayout(templateText).images;
 }
 
 export function matchesTemplateImage(templateText: string, filename: string): boolean {
-  return templateImages(templateText).some((image) => sameTemplateImage(image, filename));
+  const layout = templateLayout(templateText);
+  // 蓝本模板没有预设 image，任何来源图都可复制出一条细目。
+  if (!layout.images.length) return layout.blueprint;
+  return layout.images.some((image) => sameTemplateImage(image, filename));
 }
 
-/** 把一张图的文字填进 image 对应的模板章节；中文写 zh 与 zh-TW，英文写 en，其余字段原样保留。 */
-function fillTemplateChapter(book: Dict, item: OcrItem): boolean {
-  const chapters = Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
-  const hit = matchingChapter(chapters, item);
-  if (!hit) return false;
+/** 把一张图的文字填进 image 对应的模板条目；中文写 zh 与 zh-TW，英文写 en，其余字段原样保留。 */
+function fillTemplateEntry(spec: TemplateBook, item: OcrItem): boolean {
+  const rows = templateRows(spec.book).rows;
+  let hit = rows.find((row) => sameTemplateImage(asString(row.image), item.filename));
+  let text = item.content;
+  if (!hit) {
+    if (!spec.blueprint || !item.filename.trim()) return false;
+    // chapterDetail.json 只有一条空白细目：按图片档名复制并带入 image / section。
+    hit = cloneDict(spec.blueprint);
+    hit.image = item.filename;
+    if ('section' in hit) hit.section = sectionFileName(item.filename) || asString(hit.section);
+    const { title: firstLine, body } = splitTitleText(item.content);
+    const blueprintTitle = dict(hit.title);
+    if (firstLine) {
+      if (detectTextLanguage(firstLine) === 'zh') {
+        if ('zh' in blueprintTitle) blueprintTitle.zh = firstLine;
+        if ('zh-TW' in blueprintTitle) blueprintTitle['zh-TW'] = firstLine;
+      } else if ('en' in blueprintTitle) {
+        blueprintTitle.en = firstLine;
+      }
+    }
+    hit.title = { ...blueprintTitle, content: dict(blueprintTitle.content) };
+    text = body;
+    rows.push(hit);
+  }
   const title = dict(hit.title);
   const content = dict(title.content);
-  if (detectTextLanguage(item.content) === 'zh') {
-    content.zh = item.content;
-    if ('zh-TW' in content) content['zh-TW'] = item.content;
+  if (detectTextLanguage(text) === 'zh') {
+    content.zh = text;
+    if ('zh-TW' in content) content['zh-TW'] = text;
   } else {
-    content.en = item.content;
+    content.en = text;
   }
   hit.title = { ...title, content };
-  // 已有章节只大小写不同（chapter2.jpg / chapter2.JPG）时保留原档名，续跑才不会重复识别。
-  hit.filename = asString(hit.filename) || item.filename;
+  // chapters 模板沿用 filename 记来源图；sections 细目的 image 本身就是来源图名，不多加字段。
+  if (spec.key === 'chapters') hit.filename = asString(hit.filename) || item.filename;
   return true;
 }
 
-/** AI 逐图攫取：按图片档名对应模板章节，章节上记 filename 供续跑与右栏编辑。 */
+/** AI 逐图攫取：按图片档名对应模板条目，条目上记 filename 供续跑与右栏编辑。 */
 export function appendTemplateItems(jsonText: string, templateText: string, newItems: OcrItem[]): string {
-  const book = templateBook(jsonText, templateText);
-  if (!book) return jsonText;
-  newItems.forEach((item) => fillTemplateChapter(book, item));
-  return JSON.stringify(book, null, 2);
+  const spec = templateBook(jsonText, templateText);
+  if (!spec) return jsonText;
+  newItems.forEach((item) => fillTemplateEntry(spec, item));
+  return JSON.stringify(spec.book, null, 2);
 }
 
 export interface TemplateApplyResult {
@@ -525,33 +625,41 @@ export interface TemplateApplyResult {
   unmatched: string[];
 }
 
-/** 右栏「### 图片名」分块文字按模板章节落位，供保存 JSON 与贴外部文字共用。 */
+/** 右栏「### 图片名」分块文字按模板条目落位，供保存 JSON 与贴外部文字共用。 */
 export function applyTemplateText(
   jsonText: string,
   templateText: string,
   edited: string,
   filenames: string[],
 ): TemplateApplyResult {
-  const book = templateBook(jsonText, templateText);
-  if (!book) return { json: jsonText, updated: 0, added: 0, unmatched: [] };
-  const chapters = Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
-  const known = new Set(chapters.map((chapter) => asString(chapter.filename)).filter(Boolean));
+  const spec = templateBook(jsonText, templateText);
+  if (!spec) return { json: jsonText, updated: 0, added: 0, unmatched: [] };
+  const known = new Set(
+    templateRows(spec.book).rows
+      .map((row) => asString(row.filename) || asString(row.image))
+      .filter(Boolean),
+  );
   let updated = 0;
   let added = 0;
   const unmatched: string[] = [];
   parseTextBlocks(edited, filenames).forEach(({ key, text }) => {
     const filename = resolveFilename(key, filenames);
-    if (!fillTemplateChapter(book, { filename, content: text })) {
+    // 蓝本模板只接受真实来源图片名，避免 ### 打错字就凭空生出一条细目。
+    if (spec.blueprint && !filenames.includes(filename)) {
+      unmatched.push(key);
+      return;
+    }
+    if (!fillTemplateEntry(spec, { filename, content: text })) {
       unmatched.push(key);
       return;
     }
     if (known.has(filename)) updated += 1;
     else added += 1;
   });
-  return { json: JSON.stringify(book, null, 2), updated, added, unmatched };
+  return { json: JSON.stringify(spec.book, null, 2), updated, added, unmatched };
 }
 
-/** 依来源图片名找到对应章节的 imageLink（1.jpg…），供手动攫取图保存时使用。 */
+/** 依来源图片名找到对应条目的成品档名，供手动攫取图保存时使用。 */
 export function chapterImageLink(jsonText: string, filename: string): string {
   let parsed: unknown = null;
   try {
@@ -559,11 +667,19 @@ export function chapterImageLink(jsonText: string, filename: string): string {
   } catch {
     return '';
   }
-  const rawChapters = Array.isArray(dict(parsed).chapters) ? (dict(parsed).chapters as Dict[]) : [];
-  const templateIndex = rawChapters.findIndex(
-    (chapter) => asString(chapter.filename) === filename,
-  );
-  if (templateIndex >= 0) return `${templateIndex + 1}.jpg`;
+  const { key, rows } = templateRows(dict(parsed));
+  if (isTemplateRows(rows)) {
+    const hit = rows.find((row) =>
+      asString(row.filename) === filename ||
+      asString(row.image) === filename ||
+      sameTemplateImage(asString(row.image), filename),
+    );
+    if (!hit) return '';
+    // 书本目录模板沿用序号档名；章内细目（sections）直接用来源图片名。
+    return key === 'sections'
+      ? asString(hit.image) || asString(hit.filename) || filename
+      : `${rows.indexOf(hit) + 1}.jpg`;
+  }
   const hit = chapterList(toBook(parsed)).find((chapter) =>
     (Array.isArray(chapter.content) ? chapter.content : []).some(
       (item) => asString(dict(item).filename) === filename,
@@ -660,7 +776,7 @@ interface ItemEntry {
   key: string;
 }
 
-/** 兼容 [{filename,content}] 新结构、顶层数组与 { chapters[].content[] } 旧课程结构。 */
+/** 兼容 [{filename,content}] 新结构、顶层数组、{ chapters[].content[] } 旧课程结构与模板结构。 */
 function extractEntries(parsed: unknown): ItemEntry[] {
   const rows: Array<{ item: ItemRecord; filename: string }> = [];
   const add = (value: unknown, fallback: string) => {
@@ -673,8 +789,8 @@ function extractEntries(parsed: unknown): ItemEntry[] {
   if (Array.isArray(parsed)) {
     parsed.forEach((value) => add(value, ''));
   } else {
-    const chapters = asRecord(parsed).chapters;
-    if (Array.isArray(chapters)) {
+    const chapters = templateRows(dict(parsed)).rows;
+    if (chapters.length) {
       chapters.forEach((chapter) => {
         const row = asRecord(chapter);
         const title = asRecord(row.title);
@@ -684,10 +800,11 @@ function extractEntries(parsed: unknown): ItemEntry[] {
           row.content.forEach((value) => add(value, fallback));
           return;
         }
-        // 模板结构：正文在 chapters[].title.content.{zh,zh-TW,en}，源图名记在 chapter.filename。
-        // 只把已攫取过的章节放进编辑区，未使用的模板章节不产生空的 ### 区块。
+        // 模板结构：正文在 chapters[]/sections[].title.content.{zh,zh-TW,en}。
+        // 来源图名优先取 filename（chapters 模板），sections 细目则直接用 image。
+        // 只把已攫取过的条目放进编辑区，未使用的模板条目不产生空的 ### 区块。
         const text = dict(title.content);
-        const filename = asString(row.filename);
+        const filename = asString(row.filename) || asString(row.image);
         if (filename && Object.keys(text).length) {
           add({ content: text, filename }, filename);
         }

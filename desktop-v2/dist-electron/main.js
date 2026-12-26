@@ -1592,11 +1592,12 @@ function voiceStemOf(params, project, projectDir) {
   const raw = str(params, ["chapter", "contentLink", "link"]);
   const data = readJson(join(projectDir, "data.json"), {});
   const chapters = arr(pick(data, ["chapters", "books"])).map(obj);
-  let link = raw;
+  const isBook = project.startsWith(BOOKS_PREFIX);
+  let link = isBook ? project.slice(BOOKS_PREFIX.length) : raw;
   if (!link && chapters.length > 0) {
     link = String(chapters[0].contentLink ?? "");
   }
-  if (raw && !raw.endsWith(".json")) {
+  if (!isBook && raw && !raw.endsWith(".json")) {
     const matched = chapters.find(
       (chapter) => [chapter.name, chapter.en, chapter.contentLink].map((value) => String(value ?? "")).includes(raw)
     );
@@ -1611,6 +1612,12 @@ function defaultVoice(lang) {
   if (lang === "yue") return "zh-HK-HiuMaanNeural";
   return "zh-CN-XiaoxiaoNeural";
 }
+function isTransientTtsError(err) {
+  const message = String((err == null ? void 0 : err.message) ?? "");
+  return /Stream closed before the synthesis completed|Edge TTS WebSocket error|synthesis timed out|closed before initialization|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(message);
+}
+const PREVIEW_MAX_ATTEMPTS = 3;
+const MAX_VOICE_SLUG = 160;
 async function handleVoice(action, params, ctx) {
   switch (action) {
     case "projects": {
@@ -1643,6 +1650,34 @@ async function handleVoice(action, params, ctx) {
         return ["zh-HK-HiuMaanNeural", "zh-HK-HiuGaaiNeural", "zh-HK-WanLungNeural"];
       }
       return ["zh-CN-XiaoxiaoNeural", "zh-CN-YunyangNeural", "zh-CN-XiaoyiNeural"];
+    }
+    case "preview": {
+      const lang = str(params, ["lang"], "zh");
+      if (!["zh", "en", "yue"].includes(lang)) throw new Error("invalidLang");
+      const text = str(params, ["text"]).trim();
+      if (!text) throw new Error("emptyText");
+      const voice = str(params, ["voice"], defaultVoice(lang));
+      const { tts, opencc } = loadVoiceDeps(ctx, lang === "yue");
+      const spoken = lang === "yue" && opencc ? opencc.Converter({ from: "cn", to: "hk" })(text) : text;
+      let lastError;
+      for (let attempt = 1; attempt <= PREVIEW_MAX_ATTEMPTS; attempt += 1) {
+        const engine = new tts.MsEdgeTTS({ enableLogger: false });
+        try {
+          await engine.setMetadata(voice, TTS_FORMAT);
+          const { audioStream } = engine.toStream(spoken, { rate: TTS_RATE });
+          const chunks = [];
+          for await (const chunk of audioStream) chunks.push(Buffer.from(chunk));
+          const buffer = Buffer.concat(chunks);
+          if (buffer.length === 0) throw new Error("tts 返回空音频");
+          return { audio: buffer.toString("base64"), format: "audio/mpeg", bytes: buffer.length, attempts: attempt };
+        } catch (err) {
+          lastError = err;
+          if (!isTransientTtsError(err) || attempt === PREVIEW_MAX_ATTEMPTS) throw err;
+        } finally {
+          engine.close();
+        }
+      }
+      throw lastError;
     }
     case "load": {
       const project = str(params, ["project"]);
@@ -1698,9 +1733,12 @@ async function handleVoice(action, params, ctx) {
           const index = num(item, ["index"], 0);
           const slug = str(item, ["slug"]) || slugify(lang === "en" ? text : pick(item, ["en"])) || slugify(text) || `${stem}_${String(index + 1).padStart(3, "0")}`;
           const part = str(item, ["part"], "title") === "content" ? "content" : "title";
-          const fileName = `${slug}${part === "content" ? "_content" : ""}_${lang}.mp3`;
+          const partSuffix = part === "content" ? "_content" : "";
+          const finalSlug = slug.endsWith(partSuffix) ? slug : `${slug}${partSuffix}`;
+          if (finalSlug.length > MAX_VOICE_SLUG) throw new Error("slugTooLong");
+          const fileName = `${finalSlug}_${lang}.mp3`;
           const target = flat ? join(root, fileName) : join(root, stem, fileName);
-          const key = `${lang}${part === "content" ? "_content" : ""}_normal`;
+          const key = `${lang}${partSuffix}_normal`;
           const entriesMeta = obj(meta.entries);
           const byIndex = obj(entriesMeta[String(index)]);
           const previous = obj(byIndex[key]);

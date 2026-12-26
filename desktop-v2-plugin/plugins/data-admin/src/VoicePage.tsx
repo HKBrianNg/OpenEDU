@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AdminPageProps, CloudVoice, VoiceChapter, VoiceEntry, VoiceLang, VoiceProject, VoiceTask } from './adminTypes';
 import { adminCall, asArray, asBool, asNumber, asRecord, asString, errorMessage, pickRows, pickText } from './adminApi';
 import { StyledButton, StatusTag } from './ui';
@@ -10,6 +10,18 @@ const DEFAULT_VOICES: Record<VoiceLang, string> = {
   yue: 'zh-HK-HiuMaanNeural',
 };
 const LANGS: VoiceLang[] = ['zh', 'en', 'yue'];
+
+/** slug 会被直接用作 mp3 文件名，必须限制长度，避免 Windows 路径过长导致生成失败。 */
+const MAX_SLUG = 120;
+
+/** 定宽列里的文本统一单行截断；完整内容由 title 提示。 */
+const clippedStyle: CSSProperties = {
+  display: 'block',
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+};
 
 function normalizeEntry(value: unknown): VoiceEntry {
   const row = asRecord(value);
@@ -70,6 +82,13 @@ function voiceState(audio: Record<string, unknown>, index: number, part: VoiceEn
   return { zhOk: read('zh'), enOk: read('en'), yueOk: read('yue') };
 }
 
+/** 文本字段可能是字符串（旧格式，中文）或 {zh, en} 对象（Books 新格式）。 */
+function localized(value: unknown, lang: 'zh' | 'en'): string {
+  if (typeof value === 'string') return lang === 'zh' ? value : '';
+  const row = asRecord(value);
+  return asString(row[lang] ?? (lang === 'zh' ? row.zhText : row.enText));
+}
+
 function buildVoiceEntries(result: unknown, project: string, chapterName: string): VoiceEntry[] {
   const payload = asRecord(result);
   const stem = asString(payload.stem);
@@ -77,27 +96,29 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
   const content = payload.content;
   const entries: VoiceEntry[] = [];
   const usedSlugs = new Map<string, Set<string>>();
-  const uniqueSlug = (base: string, key: string) => {
-    let seen = usedSlugs.get(key);
+  /** slug 只能来自标题，且必须短到能当文件名；正文绝不能用整段文字去拼。 */
+  const entrySlug = (zh: string, en: string, index: number, name: string) => {
+    const base = slugify(en || zh) || `${stem}_${String(index + 1).padStart(3, '0')}`;
+    const safe = base.slice(0, MAX_SLUG).replace(/-+$/g, '') || `${stem}_${String(index + 1).padStart(3, '0')}`;
+    let seen = usedSlugs.get(name);
     if (!seen) {
       seen = new Set<string>();
-      usedSlugs.set(key, seen);
+      usedSlugs.set(name, seen);
     }
-    if (!seen.has(base)) {
-      seen.add(base);
-      return base;
+    if (!seen.has(safe)) {
+      seen.add(safe);
+      return safe;
     }
     for (let n = 2; ; n += 1) {
-      const candidate = `${base}-${n}`;
+      const candidate = `${safe}-${n}`;
       if (!seen.has(candidate)) {
         seen.add(candidate);
         return candidate;
       }
     }
   };
-  const push = (index: number, part: VoiceEntry['part'], zh: string, en: string, name = chapterName) => {
-    const base = slugify(en || zh) || `${stem}_${String(index + 1).padStart(3, '0')}`;
-    const slug = uniqueSlug(base, `${stem}|${name}`);
+  /** 同一条目的标题与正文共用一个 slug，正文行只加 _content 后缀。 */
+  const push = (index: number, part: VoiceEntry['part'], zh: string, en: string, name: string, slug: string) => {
     const state = voiceState(audio, index, part);
     entries.push({
       id: `${stem}_${index}${part === 'content' ? '_content' : ''}`,
@@ -113,14 +134,14 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
   };
   const pushItem = (item: unknown, index: number, name = chapterName) => {
     const row = asRecord(item);
-    const title = asRecord(row.title);
-    const body = asRecord(row.content);
-    const titleZh = asString(title.zh ?? row.zh ?? row.name);
-    const titleEn = asString(title.en ?? row.en);
-    const bodyZh = asString(body.zh ?? row.zh_sentense ?? row.zhSentence);
-    const bodyEn = asString(body.en ?? row.en_sentense ?? row.enSentence);
-    if (titleZh || titleEn) push(index, 'title', titleZh, titleEn, name);
-    if (bodyZh || bodyEn) push(index, 'content', bodyZh, bodyEn, name);
+    const titleZh = localized(row.title, 'zh') || asString(row.zh ?? row.name);
+    const titleEn = localized(row.title, 'en') || asString(row.en);
+    const bodyZh = localized(row.content, 'zh') || asString(row.zh_sentense ?? row.zhSentence);
+    const bodyEn = localized(row.content, 'en') || asString(row.en_sentense ?? row.enSentence);
+    if (!titleZh && !titleEn && !bodyZh && !bodyEn) return;
+    const slug = entrySlug(titleZh, titleEn, index, `${stem}|${name}`);
+    if (titleZh || titleEn) push(index, 'title', titleZh, titleEn, name, slug);
+    if (bodyZh || bodyEn) push(index, 'content', bodyZh, bodyEn, name, slug);
   };
   if (Array.isArray(content)) {
     content.forEach((item, index) => pushItem(item, index));
@@ -129,30 +150,29 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
   // Books/<link>.json documents are objects with title/description/chapters[].
   const doc = asRecord(content);
   let index = 0;
-  push(index++, 'title', asString(doc.title), asString(doc.titleEn));
-  push(index++, 'content', asString(doc.description), asString(doc.descriptionEn));
+  const docTitleZh = localized(doc.title, 'zh');
+  const docTitleEn = localized(doc.title, 'en') || asString(doc.titleEn);
+  const docSlug = entrySlug(docTitleZh, docTitleEn, index, `${stem}|${chapterName}`);
+  push(index++, 'title', docTitleZh, docTitleEn, chapterName, docSlug);
+  push(index++, 'content', localized(doc.description, 'zh'), localized(doc.description, 'en') || asString(doc.descriptionEn), chapterName, docSlug);
   asArray(doc.chapters).forEach((value) => {
     const chapter = asRecord(value);
-    const title = asRecord(chapter.title);
-    const name = asString(title.zh ?? chapter.name ?? chapter.title) || chapterName;
-    push(index++, 'title', asString(title.zh ?? chapter.name ?? chapter.title), asString(title.en ?? chapter.en), name);
-    push(index++, 'content', asString(chapter.description), asString(chapter.descriptionEn), name);
+    const chTitle = chapter.title;
+    const chZh = localized(chTitle, 'zh') || asString(chapter.name);
+    const chEn = localized(chTitle, 'en') || asString(chapter.en);
+    const name = chZh || chEn || chapterName;
+    // 章标题决定这一章说明与条目的音频名，例如 chapter-1---our-bodies_content_zh.mp3。
+    const slug = entrySlug(chZh, chEn, index, `${stem}|${name}`);
+    push(index++, 'title', chZh, chEn, name, slug);
+    // 新结构把章节说明放在 title.content.{zh,en}，旧结构用 description / descriptionEn。
+    const description = chapter.description ?? asRecord(chTitle).content;
+    push(index++, 'content', localized(description, 'zh'), localized(description, 'en') || asString(chapter.descriptionEn), name, slug);
     asArray(chapter.content).forEach((item) => {
       pushItem(item, index, name);
       index += 1;
     });
   });
   return entries;
-}
-
-function browserVoice(lang: VoiceLang, preferred: string): SpeechSynthesisVoice | null {
-  if (typeof window === 'undefined' || !window.speechSynthesis) return null;
-  const voices = window.speechSynthesis.getVoices();
-  const wantedLang = lang === 'yue' ? 'zh-HK' : lang === 'zh' ? 'zh-CN' : 'en';
-  return voices.find((voice) => voice.voiceURI === preferred)
-    ?? voices.find((voice) => voice.name === preferred)
-    ?? voices.find((voice) => voice.lang.toLowerCase().startsWith(wantedLang.toLowerCase()))
-    ?? null;
 }
 
 export function VoicePage({ dataApi, t }: AdminPageProps) {
@@ -172,7 +192,8 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [previewing, setPreviewing] = useState('');
-  const speakingRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const loadSeq = useRef(0);
 
   const fetchCloudVoices = useCallback(async () => {
     const voiceLocales: Record<VoiceLang, string> = { zh: 'zh-CN', en: 'en-US', yue: 'zh-HK' };
@@ -184,11 +205,13 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
 
   const loadProject = useCallback(async (name: string, chapter = '') => {
     if (!name) return;
+    const seq = ++loadSeq.current;
     setBusy(true);
     setError('');
     try {
       const isBooks = name === 'Books' || name.startsWith('Books/');
       const result = await adminCall<unknown>(dataApi, 'voice', 'load', isBooks ? { project: name } : { project: name, chapter });
+      if (seq !== loadSeq.current) return;
       const payload = asRecord(result);
       const rawEntries = pickRows<unknown>(result, 'entries', 'items');
       const chapterRows = pickRows<unknown>(payload.chapters, 'chapters').map(asRecord);
@@ -198,7 +221,13 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
         en: asString(row.en),
       }));
       const selected = chapterOptions.find((row) => row.name === chapter || row.en === chapter);
-      const chapterName = isBooks ? name : (selected?.name ?? chapterOptions[0]?.name ?? chapter);
+      // Books 项目的 data.json 里 books[] 记录书名，用它当目录页条目的章节名，而不是项目名。
+      const bookLink = name.startsWith('Books/') ? name.slice('Books/'.length) : '';
+      const bookRow = bookLink
+        ? pickRows<unknown>(payload.data, 'books', 'chapters').map(asRecord).find((row) => asString(row.contentLink) === bookLink)
+        : undefined;
+      const bookName = asString(bookRow?.name) || (bookLink ? bookLink.replace(/\.json$/i, '') : name);
+      const chapterName = isBooks ? bookName : (selected?.name ?? chapterOptions[0]?.name ?? chapter);
       const loaded = rawEntries.length
         ? rawEntries.map(normalizeEntry)
         : buildVoiceEntries(result, name, chapterName);
@@ -208,10 +237,12 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
         : chapterOptions);
       setStatus(`${name}: ${loaded.length} ${t('dataAdmin.voice.itemUnit')}`);
     } catch (reason) {
+      if (seq !== loadSeq.current) return;
       setError(`${t('dataAdmin.voice.loadFailed')}: ${errorMessage(reason)}`);
       setEntries([]);
+      setChapters([]);
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }, [dataApi, t]);
 
@@ -246,14 +277,21 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
   }, [dataApi, fetchCloudVoices, t]);
 
   const isBooksProject = project === 'Books' || project.startsWith('Books/');
+  // Books 章节筛选是前端本地过滤，不必重新加载后端内容。
+  const loadChapter = isBooksProject ? '' : chapterFilter;
   useEffect(() => {
-    if (!project) return;
     setChecks({});
-    void loadProject(project, isBooksProject ? '' : chapterFilter);
-  }, [project, chapterFilter, isBooksProject, loadProject]);
+    if (!project) {
+      setEntries([]);
+      setChapters([]);
+      return;
+    }
+    // 章节筛选只在切换项目时由 onChange 清空；这里统一发起唯一一次加载。
+    void loadProject(project, loadChapter);
+  }, [project, loadChapter, loadProject]);
 
   useEffect(() => () => {
-    if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
+    audioRef.current?.pause();
   }, []);
 
   const filteredEntries = useMemo(() => {
@@ -310,30 +348,41 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
     });
   };
 
-  const preview = (entry: VoiceEntry, lang: VoiceLang) => {
+  /** 试听走后端 msedge-tts 即时合成，不依赖浏览器内置语音包。 */
+  const preview = async (entry: VoiceEntry, lang: VoiceLang) => {
     const text = lang === 'en' ? entry.en : entry.zh;
     if (!text) {
       setStatus(t('dataAdmin.voice.noText'));
       return;
     }
-    if (!window.speechSynthesis) {
-      setError(`${t('dataAdmin.voice.previewFailed')}: browser speechSynthesis unavailable`);
-      return;
+    // 一次只合成一段：并行 Edge TTS 连接容易互相挤掉，导致 turn.end 前断流。
+    if (previewing) return;
+    const key = `${entry.id}:${lang}`;
+    const clearKey = () => setPreviewing((current) => (current === key ? '' : current));
+    setError('');
+    setPreviewing(key);
+    try {
+      const result = await adminCall<unknown>(dataApi, 'voice', 'preview', {
+        text,
+        lang,
+        voice: selectedVoices[lang],
+      });
+      const audio = asString(asRecord(result).audio);
+      if (!audio) throw new Error('emptyAudio');
+      const player = audioRef.current ?? new Audio();
+      audioRef.current = player;
+      player.pause();
+      player.src = `data:audio/mpeg;base64,${audio}`;
+      player.onended = () => undefined;
+      player.onerror = () => { clearKey(); setError(t('dataAdmin.voice.previewFailed')); };
+      await player.play();
+      // play() 成功即代表开始播放，释放按钮；播放很长时不该一直锁住所有试听。
+      clearKey();
+    } catch (reason) {
+      setPreviewing('');
+      const detail = errorMessage(reason).replace(/^Error invoking remote method '[^']*':\s*/, '');
+      setError(`${t('dataAdmin.voice.previewFailed')}: ${detail}`);
     }
-    const voice = browserVoice(lang, selectedVoices[lang]);
-    if (!voice) {
-      setError(`${t('dataAdmin.voice.previewFailed')}: no ${lang} voice installed in this browser`);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = voice.lang || (lang === 'yue' ? 'zh-HK' : lang === 'zh' ? 'zh-CN' : 'en-US');
-    setPreviewing(`${entry.id}:${lang}`);
-    speakingRef.current = true;
-    utterance.onend = () => { speakingRef.current = false; setPreviewing(''); };
-    utterance.onerror = () => { speakingRef.current = false; setPreviewing(''); setError(t('dataAdmin.voice.previewFailed')); };
-    window.speechSynthesis.speak(utterance);
   };
 
   const refreshVoices = async () => {
@@ -415,20 +464,20 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
   };
 
   const columns: Array<{ key: string; title: string; width?: number; render: (entry: VoiceEntry) => ReactNode }> = [
-    { key: 'chapter', title: t('dataAdmin.voice.chapter'), width: 110, render: (entry) => entry.chapter },
+    { key: 'chapter', title: t('dataAdmin.voice.chapter'), width: 120, render: (entry) => <span title={entry.chapter} style={clippedStyle}>{entry.chapter}</span> },
     { key: 'part', title: t('dataAdmin.voice.type'), width: 60, render: (entry) => <StatusTag color={entry.part === 'content' ? '#722ed1' : '#999'}>{entry.part === 'content' ? t('dataAdmin.voice.partContent') : t('dataAdmin.voice.partTitle')}</StatusTag> },
-    { key: 'slug', title: 'slug', width: 140, render: (entry) => <span title={entry.slug} style={mutedStyle}>{entry.slug}</span> },
+    { key: 'slug', title: 'slug', width: 150, render: (entry) => <span title={entry.slug} style={{ ...mutedStyle, ...clippedStyle }}>{entry.slug}</span> },
     {
       key: 'zh',
       title: t('dataAdmin.voice.zh'),
-      width: 260,
+      width: 240,
       render: (entry) => (
-        <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', maxWidth: '100%' }}>
-          <span title={entry.zh} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.zh || t('dataAdmin.voice.none')}</span>
+        <span style={{ display: 'flex', gap: 4, alignItems: 'center', width: '100%', minWidth: 0 }}>
+          <span title={entry.zh} style={{ ...clippedStyle, flex: '1 1 0' }}>{entry.zh || t('dataAdmin.voice.none')}</span>
           {entry.zh ? (
             <>
-              <StyledButton title={t('dataAdmin.voice.previewZh')} onClick={() => preview(entry, 'zh')} disabled={previewing === `${entry.id}:zh`}>🔊</StyledButton>
-              <StyledButton title={t('dataAdmin.voice.previewYue')} onClick={() => preview(entry, 'yue')} disabled={previewing === `${entry.id}:yue`}>🔊粤</StyledButton>
+              <StyledButton title={t('dataAdmin.voice.previewZh')} onClick={() => void preview(entry, 'zh')} disabled={Boolean(previewing)}>🔊</StyledButton>
+              <StyledButton title={t('dataAdmin.voice.previewYue')} onClick={() => void preview(entry, 'yue')} disabled={Boolean(previewing)}>🔊粤</StyledButton>
             </>
           ) : null}
         </span>
@@ -437,11 +486,11 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
     {
       key: 'en',
       title: t('dataAdmin.voice.en'),
-      width: 240,
+      width: 210,
       render: (entry) => (
-        <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', maxWidth: '100%' }}>
-          <span title={entry.en} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.en || t('dataAdmin.voice.none')}</span>
-          {entry.en ? <StyledButton title={t('dataAdmin.voice.previewEn')} onClick={() => preview(entry, 'en')} disabled={previewing === `${entry.id}:en`}>🔊</StyledButton> : null}
+        <span style={{ display: 'flex', gap: 4, alignItems: 'center', width: '100%', minWidth: 0 }}>
+          <span title={entry.en} style={{ ...clippedStyle, flex: '1 1 0' }}>{entry.en || t('dataAdmin.voice.none')}</span>
+          {entry.en ? <StyledButton title={t('dataAdmin.voice.previewEn')} onClick={() => void preview(entry, 'en')} disabled={Boolean(previewing)}>🔊</StyledButton> : null}
         </span>
       ),
     },
@@ -468,8 +517,8 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
     <PageFrame status={status} error={error}>
       <div style={toolbarStyle}>
         <strong style={{ fontSize: 13 }}>{t('dataAdmin.voice.project')}:</strong>
-        <Select value={project} options={[{ value: '', label: '—' }, ...projects.map((item) => ({ value: item.name, label: item.label || item.name }))]} onChange={(value) => { setProject(value); void loadProject(value); }} style={{ width: 180 }} />
-        <Select value={chapterFilter} options={[{ value: '', label: t('dataAdmin.voice.allChapters') }, ...chapters.map((chapter) => ({ value: chapter.name, label: `${chapter.name} / ${chapter.en}` }))]} onChange={setChapterFilter} style={{ width: 220 }} />
+        <Select value={project} options={[{ value: '', label: '—' }, ...projects.map((item) => ({ value: item.name, label: item.label || item.name }))]} onChange={(value) => { setProject(value); setChapterFilter(''); }} style={{ width: 180 }} />
+        <Select value={chapterFilter} options={[{ value: '', label: t('dataAdmin.voice.allChapters') }, ...chapters.map((chapter) => ({ value: chapter.name, label: chapter.en ? `${chapter.name} / ${chapter.en}` : chapter.name }))]} onChange={setChapterFilter} style={{ width: 220 }} />
         <Select value={statusFilter} options={[{ value: 'all', label: t('dataAdmin.voice.filterAll') }, { value: 'pending', label: t('dataAdmin.voice.filterPending') }, { value: 'partial', label: t('dataAdmin.voice.filterPartial') }, { value: 'done', label: t('dataAdmin.voice.filterDone') }]} onChange={setStatusFilter} style={{ width: 120 }} />
         <StyledButton onClick={() => void refreshVoices()} disabled={busy}>🎛 {t('dataAdmin.voice.refreshVoices')}</StyledButton>
       </div>
@@ -497,7 +546,7 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
       {generating && <ProgressLine done={progress.done} total={progress.total} text={t('dataAdmin.voice.generating')} />}
       <div style={mutedStyle}>{t('dataAdmin.voice.noProgressNote')}</div>
       <div style={mutedStyle}>{t('dataAdmin.voice.capabilityNote')}</div>
-      <DataTable columns={columns} rows={filteredEntries} rowKey={(entry) => entry.id} empty={t('dataAdmin.voice.noProjects')} />
+      <DataTable columns={columns} rows={filteredEntries} rowKey={(entry) => entry.id} empty={t('dataAdmin.voice.noProjects')} fixedLayout />
       <div style={{ fontSize: 12, flexShrink: 0 }}>
         <Field label={t('dataAdmin.voice.status')}><input style={inputStyle} readOnly value={status || t('dataAdmin.voice.ready')} /></Field>
       </div>

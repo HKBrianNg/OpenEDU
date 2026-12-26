@@ -8,27 +8,38 @@ import {
   type ReactNode,
 } from 'react';
 import type { PluginLocale } from '../pluginI18n';
+import type { ContentApi } from '../pluginTypes';
 import type { AdminPageProps, PhoneFileEntry } from './adminTypes';
 import { adminCall, asRecord, asString, errorMessage, pickRows, pickText } from './adminApi';
 import {
+  AI_AUTO_TRANSLATE_KEY,
   AI_MODEL_KEY,
+  AI_TEMPLATE_KEY,
   AI_URL_KEY,
   DEFAULT_OLLAMA_URL,
   appendBookItems,
+  appendTemplateItems,
   applyEditableText,
+  applyTemplateText,
   applyExternalText,
   chapterImageLink,
   collectDoneImages,
   fetchInstalledModels,
+  fetchTemplateText,
+  fetchTemplates,
   fetchVisionModels,
   fetchVisionOptions,
   imageBase64,
+  matchesTemplateImage,
   pullVisionModel,
   readSetting,
   renderEditableText,
   transcribeImage,
+  translateBookEnglish,
+  translateToEnglish,
   writeSetting,
   type OcrItem,
+  type TemplateOption,
   type VisionModel,
   type VisionOption,
 } from './phoneAi';
@@ -334,7 +345,12 @@ export function PhonePage({
   t,
   modelsUrl = null,
   locale = 'zh-CN',
-}: AdminPageProps & { modelsUrl?: string | null; locale?: PluginLocale }) {
+  contentApi = null,
+}: AdminPageProps & {
+  modelsUrl?: string | null;
+  locale?: PluginLocale;
+  contentApi?: ContentApi | null;
+}) {
   const [dirPath, setDirPath] = useState('');
   const [dirInput, setDirInput] = useState('');
   const [files, setFiles] = useState<PhoneFileEntry[]>([]);
@@ -364,9 +380,18 @@ export function PhonePage({
   const [extractPreview, setExtractPreview] = useState<{ file: string; src: string } | null>(null);
   const [visionOptions, setVisionOptions] = useState<VisionOption[]>([]);
   const [pulling, setPulling] = useState('');
+  const [templates, setTemplates] = useState<TemplateOption[]>([]);
+  const [templatePath, setTemplatePath] = useState(() => readSetting(AI_TEMPLATE_KEY, ''));
+  const [templateRaw, setTemplateRaw] = useState('');
+  const [templateError, setTemplateError] = useState('');
+  const [autoTranslate, setAutoTranslate] = useState(
+    () => readSetting(AI_AUTO_TRANSLATE_KEY, '') === '1',
+  );
   const resultTouched = useRef(false);
   const aiAbortRef = useRef<AbortController | null>(null);
   const pullAbortRef = useRef<AbortController | null>(null);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   /** 默认按图片目录取名，固定落在 openEDU/tmp；用户可自行改档名。 */
   const defaultFile = useMemo(() => {
@@ -383,6 +408,46 @@ export function PhonePage({
   }, [defaultFile]);
 
   useEffect(() => setRenameDrafts({}), [files]);
+
+  /** 模板清单来自 JsonTemplate/templates.json；浏览器无法列举 CDN 目录。 */
+  useEffect(() => {
+    if (!contentApi) return;
+    let active = true;
+    void (async () => {
+      try {
+        const list = await fetchTemplates(contentApi.assetUrl('JsonTemplate', 'templates.json'));
+        if (!active) return;
+        setTemplates(list);
+        setTemplateError(
+          list.length ? '' : tRef.current('dataAdmin.phone.templateEmpty', '模板清单里没有 .json 模板'),
+        );
+      } catch {
+        if (active) setTemplateError(tRef.current('dataAdmin.phone.templateFailed', '模板清单读取失败'));
+      }
+    })();
+    return () => { active = false; };
+  }, [contentApi]);
+
+  /** 选中具体 .json 模板后再读取它的内容，作为生成 JSON 的骨架。 */
+  useEffect(() => {
+    if (!contentApi || !templatePath) {
+      setTemplateRaw('');
+      return;
+    }
+    let active = true;
+    setTemplateRaw('');
+    void (async () => {
+      try {
+        const text = await fetchTemplateText(contentApi.assetUrl('JsonTemplate', templatePath));
+        if (!active) return;
+        setTemplateRaw(text);
+        setTemplateError('');
+      } catch {
+        if (active) setTemplateError(tRef.current('dataAdmin.phone.templateFailed', '模板内容读取失败'));
+      }
+    })();
+    return () => { active = false; };
+  }, [contentApi, templatePath]);
 
   /** 输入档名要按下套用/Enter/离开输入框才生效，避免每敲一个字就重读结果。 */
   const commitResultName = useCallback(() => {
@@ -588,11 +653,65 @@ export function PhonePage({
     }
   };
 
+  /** 用同一个本机 Ollama 模型把已攫取的中文补成英文；可单独执行或攫取后自动执行。 */
+  const runTranslation = async (sourceJson?: string) => {
+    if (aiRunning) return;
+    if (!aiModel || !installedNames.has(aiModel)) {
+      setError(t('dataAdmin.phone.modelNotInstalled'));
+      return;
+    }
+    const outputFile = commitResultName();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    setAiRunning(true);
+    setError('');
+    setLogText('');
+    setStatus(t('dataAdmin.phone.translateBusy'));
+    try {
+      let json = sourceJson;
+      if (json === undefined) {
+        try {
+          const result = await adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
+          json = pickText(result, 'json', 'content', 'text');
+        } catch {
+          json = '';
+        }
+      }
+      const result = await translateBookEnglish(
+        json,
+        (chinese, signal) => translateToEnglish(aiUrl, aiModel, chinese, signal),
+        controller.signal,
+        (done, total) => setProgress({ done, total }),
+      );
+      await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: result.json });
+      setContentJson(result.json);
+      setEditableText(renderEditableText(result.json));
+      setSavedFile(`tmp/${outputFile}`);
+      setLogText(result.failed.join('\n'));
+      setStatus(
+        `${t('dataAdmin.phone.translateDone')}: ${result.translated}` +
+          ` · ${t('dataAdmin.phone.translateSkipped')}: ${result.skipped}` +
+          (result.failed.length ? ` · ${t('dataAdmin.phone.aiFailed')}: ${result.failed.length}` : '') +
+          (controller.signal.aborted ? ` · ${t('dataAdmin.phone.aiStopped')}` : ''),
+      );
+      if (result.failed.length) setError(t('dataAdmin.phone.translateFailed'));
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.translateFailed')}: ${errorMessage(reason)}`);
+    } finally {
+      aiAbortRef.current = null;
+      setAiRunning(false);
+    }
+  };
+
   /** 大模型批量文字攫取：原图逐张识别，结果即时写进 openEDU/tmp 的 JSON，中断后可续跑。 */
   const runAiOcr = async () => {
     if (aiRunning || busy) return;
     if (!aiModel || !installedNames.has(aiModel)) {
       setError(t('dataAdmin.phone.modelNotInstalled'));
+      return;
+    }
+    if (templatePath && !templateRaw) {
+      setError(t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板'));
       return;
     }
     const targets = selectedFiles.filter((file) => IMAGE_RE.test(file.name));
@@ -637,6 +756,13 @@ export function PhonePage({
         break;
       }
       const file = pending[index];
+      // 模板模式：图片档名必须对得上模板 chapters[].image，否则不识别也不写盘。
+      if (templatePath && !matchesTemplateImage(templateRaw, file.name)) {
+        failed += 1;
+        log.push(`${file.name}: ${t('dataAdmin.phone.templateImageMismatch')}`);
+        setProgress({ done: index + 1, total: pending.length });
+        continue;
+      }
       setStatus(`${t('dataAdmin.phone.aiBusy')}: ${index + 1}/${pending.length} · ${file.name}`);
       try {
         const raw = await adminCall<unknown>(dataApi, 'phone', 'readImage', { file: file.file });
@@ -644,7 +770,9 @@ export function PhonePage({
         if (!encoded) throw new Error('ollama.badImage');
         const result = await transcribeImage(aiUrl, aiModel, encoded, controller.signal);
         const items: OcrItem[] = [{ filename: file.name, content: result.text }];
-        json = appendBookItems(json, items);
+        json = templatePath
+          ? appendTemplateItems(json, templateRaw, items)
+          : appendBookItems(json, items);
         await writeTarget(json);
         setContentJson(json);
         setEditableText(renderEditableText(json));
@@ -677,6 +805,7 @@ export function PhonePage({
         (stopped ? ` · ${t('dataAdmin.phone.aiStopped')}` : ''),
     );
     if (failed) setError(t('dataAdmin.phone.aiSomeFailed'));
+    if (autoTranslate) await runTranslation(json);
   };
 
   const stopAiOcr = () => {
@@ -689,7 +818,14 @@ export function PhonePage({
     setBusy(true);
     setError('');
     try {
-      const applied = applyEditableText(contentJson, editableText);
+      if (templatePath && !templateRaw) {
+        setError(t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板'));
+        return;
+      }
+      const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
+      const applied = templatePath
+        ? applyTemplateText(contentJson, templateRaw, editableText, filenames)
+        : { ...applyEditableText(contentJson, editableText), added: 0 };
       const outputFile = commitResultName();
       const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: applied.json });
       setContentJson(applied.json);
@@ -717,7 +853,13 @@ export function PhonePage({
       const result = await adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
       const json = pickText(result, 'json', 'content', 'text');
       const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
-      const applied = applyExternalText(json, editableText, filenames);
+      if (templatePath && !templateRaw) {
+        setError(t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板'));
+        return;
+      }
+      const applied = templatePath
+        ? applyTemplateText(json, templateRaw, editableText, filenames)
+        : { ...applyExternalText(json, editableText, filenames), unmatched: [] as string[] };
       if (!applied.updated && !applied.added) {
         setError(t('dataAdmin.phone.externalEmpty', '没有可解析的文字区块；请用 ### 图片名 分块，或只选一张图贴纯文字。'));
         return;
@@ -726,9 +868,11 @@ export function PhonePage({
       setContentJson(applied.json);
       setEditableText(renderEditableText(applied.json));
       setSavedFile(pickText(saved, 'file', 'path') || `tmp/${outputFile}`);
+      const unmatched = applied.unmatched;
       setStatus(
         `${t('dataAdmin.phone.externalDone', '已写入章节')}: ${t('dataAdmin.phone.aiUpdated')} ${applied.updated}` +
-          ` · ${t('dataAdmin.phone.externalAdded', '新增章节')} ${applied.added}`,
+          ` · ${t('dataAdmin.phone.externalAdded', '新增章节')} ${applied.added}` +
+          (unmatched.length ? ` · ${t('dataAdmin.phone.aiUnmatched')}: ${unmatched.join(', ')}` : ''),
       );
     } catch (reason) {
       setError(`${t('dataAdmin.phone.externalFailed', '写入失败')}: ${errorMessage(reason)}`);
@@ -896,7 +1040,9 @@ export function PhonePage({
   return (
     <PageFrame status={status} error={error}>
       <div style={{ display: 'flex', gap: 12, flex: 1, minHeight: 0 }}>
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, overflow: 'hidden' }}>
+            {/* 工具列增多时可在此区滚动，下面的图片清单始终保留可见高度 */}
+            <div style={{ flex: '0 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', paddingRight: 2 }}>
             <div style={toolbarStyle}>
               <input style={{ ...inputStyle, flex: 1 }} placeholder={t('dataAdmin.phone.saveDir', 'Directory')} value={dirInput} onChange={(event) => setDirInput(event.target.value)} />
               <StyledButton onClick={() => void applySaveDir()} disabled={busy || aiRunning}>{t('dataAdmin.phone.setSaveDir')}</StyledButton>
@@ -914,6 +1060,42 @@ export function PhonePage({
               <StyledButton variant="primary" onClick={() => void runAiOcr()} disabled={busy || aiRunning || Boolean(pulling) || !aiModel || !selectedInstalled || selectedKeys.length === 0}>{t('dataAdmin.phone.aiExtract')}</StyledButton>
               {aiRunning && <StyledButton onClick={stopAiOcr}>{t('dataAdmin.phone.aiStop')}</StyledButton>}
             </div>
+            <div style={toolbarStyle}>
+              <span style={mutedStyle}>{t('dataAdmin.phone.template', 'JSON 模板')}</span>
+              <Select
+                value={templatePath}
+                options={[
+                  { value: '', label: t('dataAdmin.phone.templateNone', '不使用模板（原课程格式）') },
+                  ...templates.map((item) => ({ value: item.path, label: item.label })),
+                ]}
+                onChange={(value) => {
+                  setTemplatePath(value);
+                  writeSetting(AI_TEMPLATE_KEY, value);
+                  setTemplateError('');
+                }}
+                style={{ width: 420 }}
+              />
+              {templatePath && (
+                <span style={mutedStyle}>
+                  {templateRaw
+                    ? t('dataAdmin.phone.templateHint', '按模板章节格式生成；中文写 zh 与 zh-TW，英文写 en')
+                    : t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板')}
+                </span>
+              )}
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={autoTranslate}
+                  disabled={aiRunning}
+                  onChange={(event) => {
+                    setAutoTranslate(event.target.checked);
+                    writeSetting(AI_AUTO_TRANSLATE_KEY, event.target.checked ? '1' : '');
+                  }}
+                />
+                {t('dataAdmin.phone.autoTranslate', '攫取后自动產生英文翻譯')}
+              </label>
+            </div>
+            {templateError && <div style={{ ...mutedStyle, color: '#c0392b' }}>{templateError}</div>}
             {selectedOption && (
               <div style={mutedStyle}>
                 {selectedOption.label}{selectedOption.size ? ` · ${selectedOption.size}` : ''}{selectedOption.ram ? ` · ${t('dataAdmin.phone.modelRam')} ${selectedOption.ram}` : ''}{selectedOption.ocr ? ` · ${t('dataAdmin.phone.modelOcr')}` : ''}{selectedOption.hint ? ` — ${selectedOption.hint}` : ''}
@@ -942,7 +1124,10 @@ export function PhonePage({
             <div style={mutedStyle}>{t('dataAdmin.phone.aiNote')}</div>
             {!aiModels.length && <div style={mutedStyle}>{t('dataAdmin.phone.aiNoModel')}</div>}
             {progress.total > 0 && <ProgressLine done={progress.done} total={progress.total} text={t('dataAdmin.phone.aiBusy')} />}
-            <DataTable columns={fileColumns} rows={sortedFiles} rowKey={(file) => file.file} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} empty={t('dataAdmin.phone.emptyDir', 'No files')} />
+            </div>
+            <div style={{ flex: 1, minHeight: 220, display: 'flex', flexDirection: 'column' }}>
+              <DataTable columns={fileColumns} rows={sortedFiles} rowKey={(file) => file.file} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} empty={t('dataAdmin.phone.emptyDir', 'No files')} />
+            </div>
           </div>
           <div style={{ width: 420, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
             <div style={toolbarStyle}>
@@ -971,6 +1156,7 @@ export function PhonePage({
             <div style={toolbarStyle}>
               <StyledButton variant="primary" onClick={() => void saveJson()} disabled={busy || aiRunning}>{t('dataAdmin.phone.saveJson', '保存 JSON')}</StyledButton>
               <StyledButton onClick={() => void applyExternal()} disabled={busy || aiRunning}>{t('dataAdmin.phone.externalApply', '用元宝文字生成 JSON')}</StyledButton>
+              <StyledButton onClick={() => void runTranslation()} disabled={busy || aiRunning}>{t('dataAdmin.phone.translate', '產生英文翻譯')}</StyledButton>
               <StyledButton onClick={() => void loadResult()} disabled={aiRunning}>{t('dataAdmin.phone.aiReload')}</StyledButton>
               <StyledButton onClick={() => setEditableText('')}>{t('dataAdmin.phone.aiClear')}</StyledButton>
               <StyledButton onClick={() => setZoomOpen(true)}>{t('dataAdmin.phone.zoomEdit', '放大编辑')}</StyledButton>

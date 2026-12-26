@@ -129,6 +129,7 @@ export function DataTable<T>({
   empty,
   selectedKeys,
   onSelectionChange,
+  fixedLayout = false,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -136,8 +137,13 @@ export function DataTable<T>({
   empty: string;
   selectedKeys?: string[];
   onSelectionChange?: (keys: string[]) => void;
+  /** 固定列宽：按 columns[].width 分配，单元格不换行并截断；列宽总和为表格最小宽度。 */
+  fixedLayout?: boolean;
 }) {
-  const cell: CSSProperties = { padding: '5px 7px', borderBottom: '1px solid rgba(128,128,128,.16)', fontSize: 12, verticalAlign: 'top' };
+  const truncation: CSSProperties = fixedLayout
+    ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+    : {};
+  const cell: CSSProperties = { padding: '5px 7px', borderBottom: '1px solid rgba(128,128,128,.16)', fontSize: 12, verticalAlign: 'top', ...truncation };
   const header: CSSProperties = { ...cell, position: 'sticky', top: 0, background: 'rgba(127,127,127,.12)', zIndex: 1, fontWeight: 600 };
   const toggle = onSelectionChange
     ? (key: string) => {
@@ -147,14 +153,17 @@ export function DataTable<T>({
         onSelectionChange([...set]);
       }
     : undefined;
+  const columnStyle = (column: Column<T>): CSSProperties =>
+    fixedLayout ? { width: column.width, maxWidth: column.width, ...truncation } : { width: column.width };
+  const minWidth = (toggle ? 30 : 0) + columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
   return (
     <div style={{ ...boxStyle, flex: 1, minHeight: 0, overflow: 'auto', padding: 0 }}>
-      <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12 }}>
+      <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12, ...(fixedLayout ? { tableLayout: 'fixed' as const, minWidth } : {}) }}>
         <thead>
           <tr>
             {toggle ? <th style={{ ...header, width: 30 }} /> : null}
             {columns.map((column) => (
-              <th key={column.key} style={{ ...header, width: column.width }}>{column.title}</th>
+              <th key={column.key} style={{ ...header, ...columnStyle(column) }}>{column.title}</th>
             ))}
           </tr>
         </thead>
@@ -174,7 +183,7 @@ export function DataTable<T>({
                   </td>
                 ) : null}
                 {columns.map((column) => (
-                  <td key={column.key} style={cell}>{column.render ? column.render(row) : String((row as Record<string, unknown>)[column.key] ?? '')}</td>
+                  <td key={column.key} style={{ ...cell, ...columnStyle(column) }}>{column.render ? column.render(row) : String((row as Record<string, unknown>)[column.key] ?? '')}</td>
                 ))}
               </tr>
             );

@@ -35,7 +35,13 @@ const plugin: PluginModule = {
       path: ROUTE,
       title: t(TITLE_KEY),
       component: ({ ctx: routeCtx }) => (
-        <PhonePage dataApi={dataApi} t={createT(routeCtx)} locale={routeCtx.locale} modelsUrl={modelsUrl} />
+        <PhonePage
+          dataApi={dataApi}
+          t={createT(routeCtx)}
+          locale={routeCtx.locale}
+          modelsUrl={modelsUrl}
+          contentApi={contentApi}
+        />
       ),
     });
 

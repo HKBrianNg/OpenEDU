@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ContentApi, PluginLocale, PluginTranslate } from '../../../shared/pluginTypes';
 import {
+  audioSlug,
+  cacheBust,
   displayText,
   imageCandidates,
   loadChildren,
   loadRoot,
   pickBilingual,
   pickLocalized,
+  readSteps,
   type BookRoot,
   type LocalText,
+  type ReadLang,
+  type ReadStep,
   type TopicNode,
 } from './data';
 import './JuniorEncyclopediaPage.css';
@@ -26,6 +31,8 @@ interface Level {
   /** 该层 section 文件自身的标题，用于面包屑显示正确语种的章名 */
   pageTitle: LocalText;
 }
+
+const READ_LANGS: ReadLang[] = ['zh', 'yue', 'en'];
 
 function Illustration({ contentApi, image, alt }: { contentApi: ContentApi; image: string; alt: string }) {
   const urls = useMemo(() => imageCandidates(contentApi, image), [contentApi, image]);
@@ -53,10 +60,108 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   const loadCtrl = useRef<AbortController | null>(null);
   const enterCtrl = useRef<AbortController | null>(null);
   const bustRef = useRef(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  /** 每次播放递增，旧序列的回调据此失效，避免切卡片时两段音频叠在一起。 */
+  const runRef = useRef(0);
   tRef.current = t;
 
   const speechSupported =
     typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined';
+
+  /** 停掉本地 mp3 与浏览器朗读，并让所有在途回调失效（不改 React 状态，可用于卸载清理）。 */
+  const stopPlayback = useCallback(() => {
+    runRef.current += 1;
+    const audio = audioRef.current;
+    audioRef.current = null;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        // 音频还没加载完也能安全停止
+      }
+    }
+    window.speechSynthesis?.cancel();
+  }, []);
+
+  const stopRead = useCallback(() => {
+    stopPlayback();
+    setSpeaking('');
+  }, [stopPlayback]);
+
+  /** 本地 mp3 缺失或播放失败时的兜底，保证这一层仍能出声。 */
+  const speakStep = useCallback(
+    (step: ReadStep, done: () => void, isCurrent: () => boolean) => {
+      if (!speechSupported || !step.text) {
+        done();
+        return;
+      }
+      // cancel() 后同一任务里立刻 speak() 会被 Chromium 静默吞掉，隔开一个 tick。
+      window.setTimeout(() => {
+        if (!isCurrent()) return;
+        const synth = window.speechSynthesis;
+        if (synth.paused) synth.resume();
+        const utterance = new SpeechSynthesisUtterance(step.text);
+        utterance.lang = step.lang;
+        utterance.rate = 0.95;
+        utterance.onend = done;
+        utterance.onerror = done;
+        synth.speak(utterance);
+      }, 50);
+    },
+    [speechSupported],
+  );
+
+  /** 依次播放卡片标题与正文的本地 mp3；失败的那一段才改用浏览器朗读。 */
+  const toggleRead = useCallback(
+    (key: string, steps: ReadStep[]) => {
+      if (steps.length === 0) return;
+      if (speaking === key) {
+        stopRead();
+        return;
+      }
+      stopRead();
+      const token = ++runRef.current;
+      const isCurrent = () => token === runRef.current;
+      setSpeaking(key);
+      let index = 0;
+      const advance = () => {
+        if (token !== runRef.current) return;
+        if (index >= steps.length) {
+          setSpeaking((current) => (current === key ? '' : current));
+          return;
+        }
+        const step = steps[index++];
+        const done = () => advance();
+        if (!step.url) {
+          speakStep(step, done, isCurrent);
+          return;
+        }
+        const audio = new Audio(cacheBust(step.url));
+        audioRef.current = audio;
+        let settled = false;
+        const fallback = () => {
+          if (settled || token !== runRef.current) return;
+          settled = true;
+          if (audioRef.current === audio) audioRef.current = null;
+          speakStep(step, done, isCurrent);
+        };
+        audio.onended = () => {
+          if (settled || token !== runRef.current) return;
+          settled = true;
+          if (audioRef.current === audio) audioRef.current = null;
+          done();
+        };
+        audio.onerror = fallback;
+        const playing = audio.play();
+        if (playing && typeof playing.catch === 'function') void playing.catch(fallback);
+      };
+      advance();
+    },
+    [speaking, speakStep, stopRead],
+  );
 
   const load = useCallback(
     async (bust: boolean) => {
@@ -94,9 +199,9 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
     return () => {
       loadCtrl.current?.abort();
       enterCtrl.current?.abort();
-      window.speechSynthesis?.cancel();
+      stopPlayback();
     };
-  }, [load]);
+  }, [load, stopPlayback]);
 
   const seen = useMemo(
     () => new Set(levels.map((level) => level.section).filter(Boolean)),
@@ -130,28 +235,6 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
     [busy, contentApi, locale, seen],
   );
 
-  const toggleSpeak = useCallback(
-    (id: string, content: string, lang: string) => {
-      if (!speechSupported) return;
-      const synth = window.speechSynthesis;
-      if (speaking === id) {
-        synth.cancel();
-        setSpeaking('');
-        return;
-      }
-      synth.cancel();
-      const utterance = new SpeechSynthesisUtterance(content);
-      utterance.lang = lang;
-      utterance.rate = 0.95;
-      const clear = () => setSpeaking((current) => (current === id ? '' : current));
-      utterance.onend = clear;
-      utterance.onerror = clear;
-      synth.speak(utterance);
-      setSpeaking(id);
-    },
-    [speaking, speechSupported],
-  );
-
   if (status === 'loading') {
     return <div className="je"><div className="je-state">{t('je.loading')}</div></div>;
   }
@@ -160,7 +243,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
       <div className="je">
         <div className="je-state je-state--error">
           <span>{error}</span>
-          <button type="button" className="je-btn" onClick={() => void load(true)}>
+          <button type="button" className="je-btn" onClick={() => { stopRead(); void load(true); }}>
             {t('je.refresh')}
           </button>
         </div>
@@ -180,8 +263,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                 type="button"
                 className={index === levels.length - 1 ? 'je-crumb je-crumb--active' : 'je-crumb'}
                 onClick={() => {
-                  window.speechSynthesis?.cancel();
-                  setSpeaking('');
+                  stopRead();
                   setLevels(levels.slice(0, index + 1));
                 }}
               >
@@ -194,7 +276,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
         </nav>
         <div className="je-bar__right">
           <span className="je-count">{current.nodes.length} {t('je.unit')}</span>
-          <button type="button" className="je-btn" onClick={() => void load(true)}>
+          <button type="button" className="je-btn" onClick={() => { stopRead(); void load(true); }}>
             {t('je.refresh')}
           </button>
         </div>
@@ -205,8 +287,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
           type="button"
           className="je-back"
           onClick={() => {
-            window.speechSynthesis?.cancel();
-            setSpeaking('');
+            stopRead();
             setLevels(levels.slice(0, -1));
           }}
         >
@@ -229,8 +310,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
             const body = displayText(texts.chinese.text);
             const bodyEn = displayText(texts.english.text);
             const id = `${levels.length}-${index}-${node.section}`;
-            const zhId = `${id}-zh`;
-            const enId = `${id}-en`;
+            const slug = audioSlug(node);
             return (
               <article className="je-card" key={id}>
                 <div className="je-card__body">
@@ -243,26 +323,23 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                   {body && <p className="je-card__text">{body}</p>}
                   {bodyEn && <p className="je-card__text je-card__text--en">{bodyEn}</p>}
                   <div className="je-card__actions">
-                    {speechSupported && body && (
-                      <button
-                        type="button"
-                        className="je-btn je-btn--speak"
-                        onClick={() => toggleSpeak(zhId, body, texts.chinese.lang)}
-                        title={speaking === zhId ? t('je.reading') : t('je.readZh')}
-                      >
-                        {speaking === zhId ? '⏹' : '🔊'} {speaking === zhId ? t('je.reading') : t('je.readZh')}
-                      </button>
-                    )}
-                    {speechSupported && bodyEn && (
-                      <button
-                        type="button"
-                        className="je-btn je-btn--speak"
-                        onClick={() => toggleSpeak(enId, bodyEn, texts.english.lang)}
-                        title={speaking === enId ? t('je.reading') : t('je.readEn')}
-                      >
-                        {speaking === enId ? '⏹' : '🔊'} {speaking === enId ? t('je.reading') : t('je.readEn')}
-                      </button>
-                    )}
+                    {READ_LANGS.map((lang) => {
+                      const key = `${id}-${lang}`;
+                      const steps = readSteps(contentApi, node, slug, lang, locale);
+                      const label = lang === 'zh' ? 'je.readZh' : lang === 'yue' ? 'je.readYue' : 'je.readEn';
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          className="je-btn je-btn--speak"
+                          disabled={steps.length === 0}
+                          onClick={() => toggleRead(key, steps)}
+                          title={speaking === key ? t('je.reading') : t(label)}
+                        >
+                          {speaking === key ? '⏹' : '🔊'} {speaking === key ? t('je.reading') : t(label)}
+                        </button>
+                      );
+                    })}
                     {node.section && (
                       <button
                         type="button"

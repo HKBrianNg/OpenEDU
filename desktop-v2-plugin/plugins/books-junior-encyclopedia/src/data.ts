@@ -125,7 +125,7 @@ function safeSection(value: string): string {
   return name && /\.json$/i.test(name) ? name : '';
 }
 
-function withBust(url: string): string {
+export function cacheBust(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
 }
 
@@ -168,7 +168,7 @@ export async function loadRoot(
   bust = false,
 ): Promise<BookRoot | null> {
   const listUrl = contentApi.assetUrl('Books', BOOK_LIST);
-  const list = await fetchDict(bust ? withBust(listUrl) : listUrl, signal);
+  const list = await fetchDict(bust ? cacheBust(listUrl) : listUrl, signal);
   const books = list && Array.isArray(list.books) ? (list.books as unknown[]) : [];
   const entry = books
     .map(asDict)
@@ -177,7 +177,7 @@ export async function loadRoot(
   if (!link) return null;
 
   const rootUrl = contentApi.assetUrl('Books', `${DATA_DIR}/${link}`);
-  const root = await fetchDict(bust ? withBust(rootUrl) : rootUrl, signal);
+  const root = await fetchDict(bust ? cacheBust(rootUrl) : rootUrl, signal);
   if (!root) return null;
   return { title: localText(root.title), nodes: childArray(root).map((row) => toNode(row, 1)) };
 }
@@ -193,7 +193,7 @@ export async function loadChildren(
   const page: SectionPage = { title: { zh: '', 'zh-TW': '', en: '' }, nodes: [] };
   if (!node.section || node.depth >= MAX_DEPTH || seen.has(node.section)) return page;
   const url = contentApi.assetUrl('Books', `${DATA_DIR}/${node.section}`);
-  const dict = await fetchDict(bust ? withBust(url) : url, signal);
+  const dict = await fetchDict(bust ? cacheBust(url) : url, signal);
   if (dict) {
     page.title = localText(dict.title);
     page.nodes = childArray(dict).map((row) => toNode(row, node.depth + 1));
@@ -210,4 +210,66 @@ export function imageCandidates(contentApi: ContentApi, image: string): string[]
     contentApi.assetUrl('Books', `${DATA_DIR}/images/${name}`),
     contentApi.assetUrl('Books', `${DATA_DIR}/${name}`),
   ];
+}
+
+/** 本地 mp3 的三种读音，与语音管理生成的 _zh / _yue / _en 文件名一致。 */
+export type ReadLang = 'zh' | 'yue' | 'en';
+
+export interface ReadStep {
+  /** 有值时先播本地 mp3；加载或播放失败才回退浏览器朗读 */
+  url?: string;
+  text: string;
+  lang: string;
+}
+
+const AUDIO_DIR = `${DATA_DIR}/audio`;
+
+/** 与语音管理生成 mp3 时的 slug 规则一致：只保留小写英数、空白与连字符。 */
+export function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** 卡片的 mp3 名前缀来自英文标题；没有英文标题就没有对应的本地音频。 */
+export function audioSlug(node: TopicNode): string {
+  return slugify(node.title.en);
+}
+
+/** 标题为 <slug>_<lang>.mp3，正文为 <slug>_content_<lang>.mp3。 */
+export function audioUrl(
+  contentApi: ContentApi,
+  slug: string,
+  part: 'title' | 'content',
+  lang: ReadLang,
+): string {
+  const suffix = part === 'content' ? '_content' : '';
+  return contentApi.assetUrl('Books', `${AUDIO_DIR}/${slug}${suffix}_${lang}.mp3`);
+}
+
+/** 一张卡片先读标题再读正文；粤语用繁体文本回退，英文单独取英文字段。 */
+export function readSteps(
+  contentApi: ContentApi,
+  node: TopicNode,
+  slug: string,
+  lang: ReadLang,
+  locale: PluginLocale,
+): ReadStep[] {
+  const english = lang === 'en';
+  const cantonese = lang === 'yue';
+  const chineseKey = cantonese || locale === 'zh-TW' ? 'zh-TW' : 'zh';
+  const speechLang = english ? 'en-US' : cantonese ? 'zh-HK' : locale === 'zh-TW' ? 'zh-TW' : 'zh-CN';
+  const title = (english ? node.title.en : node.title[chineseKey] || node.title.zh).trim();
+  const body = displayText(english ? node.text.en : node.text[chineseKey] || node.text.zh).trim();
+  const steps: ReadStep[] = [];
+  if (title) {
+    steps.push({ url: slug ? audioUrl(contentApi, slug, 'title', lang) : undefined, text: title, lang: speechLang });
+  }
+  if (body) {
+    steps.push({ url: slug ? audioUrl(contentApi, slug, 'content', lang) : undefined, text: body, lang: speechLang });
+  }
+  return steps;
 }

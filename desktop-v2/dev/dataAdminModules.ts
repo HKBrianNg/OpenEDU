@@ -1332,11 +1332,14 @@ function voiceStemOf(params: Params, project: string, projectDir: string): { ste
   const raw = str(params, ['chapter', 'contentLink', 'link']);
   const data = readJson<Dict>(join(projectDir, 'data.json'), {});
   const chapters = arr(pick(data, ['chapters', 'books'])).map(obj);
-  let link = raw;
+  // Books/<contentLink> 是「一本书 = 一个项目」：项目名本身就是 contentLink。
+  // 章节筛选由前端本地完成，不能把章节名当 contentLink，也不能回退到 data.json 的第一本书。
+  const isBook = project.startsWith(BOOKS_PREFIX);
+  let link = isBook ? project.slice(BOOKS_PREFIX.length) : raw;
   if (!link && chapters.length > 0) {
     link = String(chapters[0].contentLink ?? '');
   }
-  if (raw && !raw.endsWith('.json')) {
+  if (!isBook && raw && !raw.endsWith('.json')) {
     const matched = chapters.find((chapter) =>
       [chapter.name, chapter.en, chapter.contentLink]
         .map((value) => String(value ?? ''))
@@ -1354,6 +1357,16 @@ function defaultVoice(lang: string): string {
   if (lang === 'yue') return 'zh-HK-HiuMaanNeural';
   return 'zh-CN-XiaoxiaoNeural';
 }
+
+/** Edge TTS 偶尔会在 turn.end 之前关掉 WebSocket；这类断流可以换新连接重试。 */
+function isTransientTtsError(err: unknown): boolean {
+  const message = String((err as Error)?.message ?? '');
+  return /Stream closed before the synthesis completed|Edge TTS WebSocket error|synthesis timed out|closed before initialization|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(message);
+}
+
+const PREVIEW_MAX_ATTEMPTS = 3;
+/** mp3 文件名上限：超长 slug 会在 Windows 上写档失败，直接给出明确错误。 */
+const MAX_VOICE_SLUG = 160;
 
 async function handleVoice(
   action: string,
@@ -1392,6 +1405,36 @@ async function handleVoice(
         return ['zh-HK-HiuMaanNeural', 'zh-HK-HiuGaaiNeural', 'zh-HK-WanLungNeural'];
       }
       return ['zh-CN-XiaoxiaoNeural', 'zh-CN-YunyangNeural', 'zh-CN-XiaoyiNeural'];
+    }
+
+    case 'preview': {
+      const lang = str(params, ['lang'], 'zh');
+      if (!['zh', 'en', 'yue'].includes(lang)) throw new Error('invalidLang');
+      const text = str(params, ['text']).trim();
+      if (!text) throw new Error('emptyText');
+      const voice = str(params, ['voice'], defaultVoice(lang));
+      const { tts, opencc } = loadVoiceDeps(ctx, lang === 'yue');
+      // 粤语音色按香港繁体词典读音，先简转繁再送 TTS（与批量生成一致）。
+      const spoken = lang === 'yue' && opencc ? opencc.Converter({ from: 'cn', to: 'hk' })(text) : text;
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= PREVIEW_MAX_ATTEMPTS; attempt += 1) {
+        const engine: EdgeTtsInstance = new tts.MsEdgeTTS({ enableLogger: false });
+        try {
+          await engine.setMetadata(voice, TTS_FORMAT);
+          const { audioStream } = engine.toStream(spoken, { rate: TTS_RATE });
+          const chunks: Buffer[] = [];
+          for await (const chunk of audioStream) chunks.push(Buffer.from(chunk));
+          const buffer = Buffer.concat(chunks);
+          if (buffer.length === 0) throw new Error('tts 返回空音频');
+          return { audio: buffer.toString('base64'), format: 'audio/mpeg', bytes: buffer.length, attempts: attempt };
+        } catch (err) {
+          lastError = err;
+          if (!isTransientTtsError(err) || attempt === PREVIEW_MAX_ATTEMPTS) throw err;
+        } finally {
+          engine.close();
+        }
+      }
+      throw lastError;
     }
 
     case 'load': {
@@ -1456,9 +1499,13 @@ async function handleVoice(
             slugify(text) ||
             `${stem}_${String(index + 1).padStart(3, '0')}`;
           const part = str(item, ['part'], 'title') === 'content' ? 'content' : 'title';
-          const fileName = `${slug}${part === 'content' ? '_content' : ''}_${lang}.mp3`;
+          const partSuffix = part === 'content' ? '_content' : '';
+          // 表格里正文条目的 slug 已经带 _content；只有没带时才补，避免重复后缀。
+          const finalSlug = slug.endsWith(partSuffix) ? slug : `${slug}${partSuffix}`;
+          if (finalSlug.length > MAX_VOICE_SLUG) throw new Error('slugTooLong');
+          const fileName = `${finalSlug}_${lang}.mp3`;
           const target = flat ? join(root, fileName) : join(root, stem, fileName);
-          const key = `${lang}${part === 'content' ? '_content' : ''}_normal`;
+          const key = `${lang}${partSuffix}_normal`;
           const entriesMeta = obj(meta.entries);
           const byIndex = obj(entriesMeta[String(index)]);
           const previous = obj(byIndex[key]);

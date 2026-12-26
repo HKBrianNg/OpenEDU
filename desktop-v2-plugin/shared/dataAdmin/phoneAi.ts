@@ -6,6 +6,7 @@ import { asRecord, asString } from './adminApi';
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 export const AI_MODEL_KEY = 'openedu-phone-ai.model.v1';
 export const AI_URL_KEY = 'openedu-phone-ai.url.v1';
+export const AI_TEMPLATE_KEY = 'openedu-phone-ai.template.v1';
 
 /** 逐字转写：禁止描述、翻译、改写、编造；看不清的字标 [?]，无文字回 NO TEXT。 */
 export const TRANSCRIBE_PROMPT = [
@@ -268,6 +269,122 @@ export async function transcribeImage(
   return { text, empty: false };
 }
 
+/** 中翻英：只输出译文，保留段落顺序，不加注释、标题或 Markdown。 */
+export const TRANSLATE_PROMPT = [
+  'Translate the Chinese text into natural, accurate English.',
+  'Preserve paragraph breaks and reading order. Do not summarize, omit, add commentary, headings, quotes or Markdown.',
+  'Keep [?] as [?] for unclear characters.',
+  'Reply with the English translation only.',
+].join(' ');
+
+export const AI_AUTO_TRANSLATE_KEY = 'openedu-phone-ai.autoTranslate.v1';
+
+/** 同一个本机 Ollama 服务，不带图片，用 system 提示做纯文字翻译。 */
+export async function translateToEnglish(
+  url: string,
+  model: string,
+  chinese: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await fetch(`${baseUrl(url)}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: TRANSLATE_PROMPT },
+        { role: 'user', content: chinese },
+      ],
+      stream: false,
+      keep_alive: '5m',
+      options: { temperature: 0 },
+    }),
+    signal,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = (await response.json()) as ChatResponse;
+  if (data.error) throw new Error(data.error);
+  const text = (data.message?.content ?? '').trim();
+  if (!text) throw new Error('ollama.emptyResult');
+  return text;
+}
+
+export interface TranslateResult {
+  json: string;
+  translated: number;
+  skipped: number;
+  failed: string[];
+}
+
+/** 逐条为「已攫取、中文非空、英文为空」的章节补英文；不覆盖已有英文，不做简繁转换。 */
+export async function translateBookEnglish(
+  jsonText: string,
+  translate: (chinese: string, signal?: AbortSignal) => Promise<string>,
+  signal?: AbortSignal,
+  onProgress?: (done: number, total: number) => void,
+): Promise<TranslateResult> {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return { json: jsonText, translated: 0, skipped: 0, failed: [] };
+  }
+  const book = dict(parsed);
+  const chapters = Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
+  const targets: Array<{
+    key: string;
+    zh: string;
+    set: (english: string) => void;
+    hasEn: () => boolean;
+  }> = [];
+  chapters.forEach((chapter, ci) => {
+    const title = dict(chapter.title);
+    const templateContent = title.content;
+    if (templateContent && typeof templateContent === 'object' && !Array.isArray(templateContent)) {
+      if (!asString(chapter.filename)) return;
+      const content = dict(templateContent);
+      targets.push({
+        key: asString(chapter.filename) || `chapter-${ci + 1}`,
+        zh: asString(content.zh) || asString(content['zh-TW']),
+        set: (english) => { content.en = english; },
+        hasEn: () => Boolean(asString(content.en)),
+      });
+      return;
+    }
+    const items = Array.isArray(chapter.content) ? (chapter.content as Dict[]) : [];
+    items.forEach((item, ii) => {
+      if (!asString(item.filename) || typeof item.content !== 'object' || item.content === null) return;
+      const fields = dict(item.content);
+      targets.push({
+        key: asString(item.filename) || `item-${ci + 1}-${ii + 1}`,
+        zh: asString(fields.zh),
+        set: (english) => { fields.en = english; },
+        hasEn: () => Boolean(asString(fields.en)),
+      });
+    });
+  });
+
+  const pending = targets.filter((target) => target.zh.trim() && !target.hasEn());
+  const skipped = targets.length - pending.length;
+  let translated = 0;
+  const failed: string[] = [];
+  onProgress?.(0, pending.length);
+  for (let index = 0; index < pending.length; index += 1) {
+    if (signal?.aborted) break;
+    const target = pending[index];
+    try {
+      const english = await translate(target.zh, signal);
+      if (!english) throw new Error('ollama.emptyResult');
+      target.set(english);
+      translated += 1;
+    } catch (reason) {
+      failed.push(`${target.key}: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
+    onProgress?.(index + 1, pending.length);
+  }
+  return { json: JSON.stringify(book, null, 2), translated, skipped, failed };
+}
+
 export function imageBase64(dataUrl: string): string {
   const match = /^data:[^;]+;base64,([\s\S]*)$/.exec(dataUrl.trim());
   return match ? match[1].replace(/\s/g, '') : '';
@@ -287,6 +404,153 @@ export function appendBookItems(jsonText: string, newItems: OcrItem[]): string {
   return JSON.stringify(book, null, 2);
 }
 
+export interface TemplateOption {
+  /** 相对 JsonTemplate 目录的 .json 档名 */
+  path: string;
+  label: string;
+}
+
+/** 模板清单由内容仓库 JsonTemplate/templates.json 提供，浏览器无法列举 CDN 目录。 */
+export async function fetchTemplates(url: string): Promise<TemplateOption[]> {
+  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const rows = dict(await response.json()).templates;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((row) => (typeof row === 'string' ? row : asString(dict(row).path ?? dict(row).file)).trim())
+    .filter((path) =>
+      /\.json$/i.test(path) &&
+      !path.startsWith('/') &&
+      !path.includes('..') &&
+      /^[\w\u4e00-\u9fa5./-]+$/.test(path),
+    )
+    .map((path) => ({ path, label: path }));
+}
+
+export async function fetchTemplateText(url: string): Promise<string> {
+  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
+
+/** 现有结果已是模板形态就续用，否则（空文件、旧课程格式）从模板骨架重建。 */
+function templateBook(jsonText: string, templateText: string): Dict | null {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    /* 空文件或坏文件 */
+  }
+  let template: unknown = null;
+  try {
+    template = JSON.parse(templateText);
+  } catch {
+    return null;
+  }
+  const current = dict(parsed);
+  const currentChapters = Array.isArray(current.chapters) ? (current.chapters as Dict[]) : [];
+  const firstContent = dict(dict(currentChapters[0]).title).content;
+  const isTemplateShape =
+    currentChapters.length > 0 &&
+    firstContent !== null &&
+    typeof firstContent === 'object' &&
+    !Array.isArray(firstContent);
+  return isTemplateShape ? current : dict(template);
+}
+
+function fileStem(name: string): string {
+  return name.trim().replace(/\.[^./\\]+$/, '').toLowerCase();
+}
+
+/** 模板落位只认 chapters[].image：全档名或去扩展名主干相同、忽略大小写。 */
+function sameTemplateImage(image: string, filename: string): boolean {
+  const name = filename.trim().toLowerCase();
+  const target = image.trim().toLowerCase();
+  if (!name || !target) return false;
+  const stem = fileStem(name);
+  return target === name || (Boolean(stem) && fileStem(target) === stem);
+}
+
+function matchingChapter(chapters: Dict[], item: OcrItem): Dict | undefined {
+  return chapters.find((chapter) => sameTemplateImage(asString(chapter.image), item.filename));
+}
+
+/** 模板里所有章节的 image 档名，供 UI 在识别前检查图片是否对应得上。 */
+export function templateImages(templateText: string): string[] {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(templateText);
+  } catch {
+    return [];
+  }
+  const chapters = Array.isArray(dict(parsed).chapters) ? (dict(parsed).chapters as Dict[]) : [];
+  return chapters.map((chapter) => asString(chapter.image).trim()).filter(Boolean);
+}
+
+export function matchesTemplateImage(templateText: string, filename: string): boolean {
+  return templateImages(templateText).some((image) => sameTemplateImage(image, filename));
+}
+
+/** 把一张图的文字填进 image 对应的模板章节；中文写 zh 与 zh-TW，英文写 en，其余字段原样保留。 */
+function fillTemplateChapter(book: Dict, item: OcrItem): boolean {
+  const chapters = Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
+  const hit = matchingChapter(chapters, item);
+  if (!hit) return false;
+  const title = dict(hit.title);
+  const content = dict(title.content);
+  if (detectTextLanguage(item.content) === 'zh') {
+    content.zh = item.content;
+    if ('zh-TW' in content) content['zh-TW'] = item.content;
+  } else {
+    content.en = item.content;
+  }
+  hit.title = { ...title, content };
+  // 已有章节只大小写不同（chapter2.jpg / chapter2.JPG）时保留原档名，续跑才不会重复识别。
+  hit.filename = asString(hit.filename) || item.filename;
+  return true;
+}
+
+/** AI 逐图攫取：按图片档名对应模板章节，章节上记 filename 供续跑与右栏编辑。 */
+export function appendTemplateItems(jsonText: string, templateText: string, newItems: OcrItem[]): string {
+  const book = templateBook(jsonText, templateText);
+  if (!book) return jsonText;
+  newItems.forEach((item) => fillTemplateChapter(book, item));
+  return JSON.stringify(book, null, 2);
+}
+
+export interface TemplateApplyResult {
+  json: string;
+  updated: number;
+  added: number;
+  unmatched: string[];
+}
+
+/** 右栏「### 图片名」分块文字按模板章节落位，供保存 JSON 与贴外部文字共用。 */
+export function applyTemplateText(
+  jsonText: string,
+  templateText: string,
+  edited: string,
+  filenames: string[],
+): TemplateApplyResult {
+  const book = templateBook(jsonText, templateText);
+  if (!book) return { json: jsonText, updated: 0, added: 0, unmatched: [] };
+  const chapters = Array.isArray(book.chapters) ? (book.chapters as Dict[]) : [];
+  const known = new Set(chapters.map((chapter) => asString(chapter.filename)).filter(Boolean));
+  let updated = 0;
+  let added = 0;
+  const unmatched: string[] = [];
+  parseTextBlocks(edited, filenames).forEach(({ key, text }) => {
+    const filename = resolveFilename(key, filenames);
+    if (!fillTemplateChapter(book, { filename, content: text })) {
+      unmatched.push(key);
+      return;
+    }
+    if (known.has(filename)) updated += 1;
+    else added += 1;
+  });
+  return { json: JSON.stringify(book, null, 2), updated, added, unmatched };
+}
+
 /** 依来源图片名找到对应章节的 imageLink（1.jpg…），供手动攫取图保存时使用。 */
 export function chapterImageLink(jsonText: string, filename: string): string {
   let parsed: unknown = null;
@@ -295,6 +559,11 @@ export function chapterImageLink(jsonText: string, filename: string): string {
   } catch {
     return '';
   }
+  const rawChapters = Array.isArray(dict(parsed).chapters) ? (dict(parsed).chapters as Dict[]) : [];
+  const templateIndex = rawChapters.findIndex(
+    (chapter) => asString(chapter.filename) === filename,
+  );
+  if (templateIndex >= 0) return `${templateIndex + 1}.jpg`;
   const hit = chapterList(toBook(parsed)).find((chapter) =>
     (Array.isArray(chapter.content) ? chapter.content : []).some(
       (item) => asString(dict(item).filename) === filename,
@@ -408,9 +677,20 @@ function extractEntries(parsed: unknown): ItemEntry[] {
     if (Array.isArray(chapters)) {
       chapters.forEach((chapter) => {
         const row = asRecord(chapter);
+        const title = asRecord(row.title);
         // 旧课程内容 JSON 把图片名放在章节 title.imageLink，条目本身没有档名。
-        const fallback = asString(asRecord(row.title).imageLink ?? row.imageLink);
-        if (Array.isArray(row.content)) row.content.forEach((value) => add(value, fallback));
+        const fallback = asString(title.imageLink ?? row.imageLink);
+        if (Array.isArray(row.content)) {
+          row.content.forEach((value) => add(value, fallback));
+          return;
+        }
+        // 模板结构：正文在 chapters[].title.content.{zh,zh-TW,en}，源图名记在 chapter.filename。
+        // 只把已攫取过的章节放进编辑区，未使用的模板章节不产生空的 ### 区块。
+        const text = dict(title.content);
+        const filename = asString(row.filename);
+        if (filename && Object.keys(text).length) {
+          add({ content: text, filename }, filename);
+        }
       });
     }
   }
@@ -445,7 +725,12 @@ function setItemText(item: ItemRecord, text: string): void {
   if (!item.content || typeof item.content !== 'object') {
     item.content = text;
   } else {
-    asRecord(item.content)[field] = text;
+    const content = asRecord(item.content);
+    content[field] = text;
+    // 模板的中文攫取文字同时写 zh 与 zh-TW，右栏编辑时也保持两份一致。
+    if (field === 'zh' && 'zh-TW' in content && detectTextLanguage(text) === 'zh') {
+      content['zh-TW'] = text;
+    }
   }
 }
 

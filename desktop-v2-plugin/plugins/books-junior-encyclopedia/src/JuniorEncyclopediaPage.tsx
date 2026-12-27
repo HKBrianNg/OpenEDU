@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ContentApi, PluginLocale, PluginTranslate } from '../../../shared/pluginTypes';
 import {
   audioSlug,
@@ -12,6 +12,7 @@ import {
   readSteps,
   type BookRoot,
   type LocalText,
+  type ReadField,
   type ReadLang,
   type ReadStep,
   type TopicNode,
@@ -32,20 +33,107 @@ interface Level {
   pageTitle: LocalText;
 }
 
+/** 依句末标点与换行切句，保留分隔符，拼回去与原文字完全一致。 */
+function sentenceRanges(text: string): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (/[。！？!?；;\n]/.test(text[index])) {
+      ranges.push({ start, end: index + 1 });
+      start = index + 1;
+    }
+  }
+  if (start < text.length) ranges.push({ start, end: text.length });
+  return ranges;
+}
+
+/** mp3 没有句级时间轴：按各句字数占全文比例，把播放进度映射到句子。 */
+function sentenceAtTime(ranges: Array<{ start: number; end: number }>, fraction: number): number {
+  const total = ranges.reduce((sum, range) => sum + Math.max(1, range.end - range.start), 0);
+  let target = Math.max(0, Math.min(1, fraction)) * total;
+  for (let index = 0; index < ranges.length; index += 1) {
+    target -= Math.max(1, ranges[index].end - ranges[index].start);
+    if (target < 0) return index;
+  }
+  return Math.max(0, ranges.length - 1);
+}
+
+/** 浏览器朗读的 onboundary 给的是字元位置。 */
+function sentenceAtChar(ranges: Array<{ start: number; end: number }>, charIndex: number): number {
+  const index = ranges.findIndex((range) => charIndex < range.end);
+  return index < 0 ? Math.max(0, ranges.length - 1) : index;
+}
+
+interface ReadingMark {
+  /** 卡片 id，避免不同卡片的高亮互相串台 */
+  id: string;
+  field: ReadField;
+  index: number;
+}
+
 const READ_LANGS: ReadLang[] = ['zh', 'yue', 'en'];
 
-function Illustration({ contentApi, image, alt }: { contentApi: ContentApi; image: string; alt: string }) {
+/** 把文字切成句子 span，正在读的那一句加高亮；其它字段原样保留。 */
+function renderSentences(text: string, id: string, field: ReadField, reading: ReadingMark | null): ReactNode[] {
+  const active = reading?.id === id && reading.field === field ? reading.index : -1;
+  return sentenceRanges(text).map((range, index) => (
+    <span key={index} className={index === active ? 'je-sentence je-sentence--active' : 'je-sentence'}>
+      {text.slice(range.start, range.end)}
+    </span>
+  ));
+}
+
+/** 去掉「第一章 - 」／「Chapter 1 - 」这类编号，只留真正要找图的主题词。 */
+function searchTerm(value: string): string {
+  return value
+    .trim()
+    .replace(/^第[一二三四五六七八九十百零〇\d]+[章节部篇卷]\s*[-—–:：、.·]?\s*/u, '')
+    .replace(/^chapter\s+\d+\s*[-—–:：、.·]?\s*/iu, '')
+    .trim();
+}
+
+/** 与项目其它插件一致的 Bing 图片搜索；百分号转义用小写，和 cn.bing.com 的链接格式相同。 */
+function bingImageUrl(query: string): string {
+  const q = encodeURIComponent(query).replace(/%[0-9A-F]{2}/g, (part) => part.toLowerCase());
+  return `https://cn.bing.com/images/search?q=${q}&form=HDRSC2&first=1`;
+}
+
+function Illustration({
+  contentApi,
+  image,
+  alt,
+  query,
+  hint,
+}: {
+  contentApi: ContentApi;
+  image: string;
+  alt: string;
+  query: string;
+  hint: string;
+}) {
   const urls = useMemo(() => imageCandidates(contentApi, image), [contentApi, image]);
   const [index, setIndex] = useState(0);
   useEffect(() => setIndex(0), [image]);
   if (index >= urls.length) return null;
-  return (
+  const picture = (
     <img
       className="je-card__img"
       src={urls[index]}
       alt={alt}
       onError={() => setIndex((current) => current + 1)}
     />
+  );
+  if (!query) return picture;
+  return (
+    <a
+      className="je-card__media"
+      href={bingImageUrl(query)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={hint}
+    >
+      {picture}
+    </a>
   );
 }
 
@@ -55,6 +143,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   const [levels, setLevels] = useState<Level[]>([]);
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState('');
+  const [reading, setReading] = useState<ReadingMark | null>(null);
   const rootRef = useRef<BookRoot | null>(null);
   const tRef = useRef(t);
   const loadCtrl = useRef<AbortController | null>(null);
@@ -76,6 +165,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
     if (audio) {
       audio.onended = null;
       audio.onerror = null;
+      audio.ontimeupdate = null;
       try {
         audio.pause();
         audio.currentTime = 0;
@@ -89,11 +179,12 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   const stopRead = useCallback(() => {
     stopPlayback();
     setSpeaking('');
+    setReading(null);
   }, [stopPlayback]);
 
   /** 本地 mp3 缺失或播放失败时的兜底，保证这一层仍能出声。 */
   const speakStep = useCallback(
-    (step: ReadStep, done: () => void, isCurrent: () => boolean) => {
+    (step: ReadStep, done: () => void, isCurrent: () => boolean, onBoundary?: (charIndex: number) => void) => {
       if (!speechSupported || !step.text) {
         done();
         return;
@@ -108,6 +199,9 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
         utterance.rate = 0.95;
         utterance.onend = done;
         utterance.onerror = done;
+        utterance.onboundary = (event) => {
+          if (isCurrent()) onBoundary?.(Number(event.charIndex) || 0);
+        };
         synth.speak(utterance);
       }, 50);
     },
@@ -116,7 +210,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
 
   /** 依次播放卡片标题与正文的本地 mp3；失败的那一段才改用浏览器朗读。 */
   const toggleRead = useCallback(
-    (key: string, steps: ReadStep[]) => {
+    (key: string, steps: ReadStep[], id: string) => {
       if (steps.length === 0) return;
       if (speaking === key) {
         stopRead();
@@ -126,17 +220,29 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
       const token = ++runRef.current;
       const isCurrent = () => token === runRef.current;
       setSpeaking(key);
+      const mark = (field: ReadField, sentence: number) => {
+        if (!isCurrent()) return;
+        setReading((current) =>
+          current && current.id === id && current.field === field && current.index === sentence
+            ? current
+            : { id, field, index: sentence },
+        );
+      };
       let index = 0;
       const advance = () => {
         if (token !== runRef.current) return;
         if (index >= steps.length) {
           setSpeaking((current) => (current === key ? '' : current));
+          setReading((current) => (current?.id === id ? null : current));
           return;
         }
         const step = steps[index++];
+        const ranges = sentenceRanges(step.text);
+        mark(step.field, 0);
         const done = () => advance();
+        const boundary = (charIndex: number) => mark(step.field, sentenceAtChar(ranges, charIndex));
         if (!step.url) {
-          speakStep(step, done, isCurrent);
+          speakStep(step, done, isCurrent, boundary);
           return;
         }
         const audio = new Audio(cacheBust(step.url));
@@ -146,7 +252,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
           if (settled || token !== runRef.current) return;
           settled = true;
           if (audioRef.current === audio) audioRef.current = null;
-          speakStep(step, done, isCurrent);
+          speakStep(step, done, isCurrent, boundary);
         };
         audio.onended = () => {
           if (settled || token !== runRef.current) return;
@@ -155,6 +261,13 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
           done();
         };
         audio.onerror = fallback;
+        // 本地 mp3 没有句级时间轴，按字数比例把播放进度映射到句子。
+        audio.ontimeupdate = () => {
+          if (settled || token !== runRef.current) return;
+          const duration = audio.duration;
+          if (!Number.isFinite(duration) || duration <= 0) return;
+          mark(step.field, sentenceAtTime(ranges, audio.currentTime / duration));
+        };
         const playing = audio.play();
         if (playing && typeof playing.catch === 'function') void playing.catch(fallback);
       };
@@ -252,6 +365,8 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   }
 
   const current = levels[levels.length - 1];
+  // 图片搜索的备援主题词：当前这一层的标题（卡片没标题时才用）。
+  const currentTitle = pickLocalized(current.pageTitle, locale).text || current.crumb;
   return (
     <div className="je">
       <div className="je-bar">
@@ -305,42 +420,46 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
           {current.nodes.map((node, index) => {
             const titles = pickBilingual(node.title, locale);
             const texts = pickBilingual(node.text, locale);
-            const title = titles.chinese.text;
-            const titleEn = titles.english.text;
-            const body = displayText(texts.chinese.text);
-            const bodyEn = displayText(texts.english.text);
+            const title = titles.chinese.text.trim();
+            const titleEn = titles.english.text.trim();
+            const body = displayText(texts.chinese.text).trim();
+            const bodyEn = displayText(texts.english.text).trim();
             const id = `${levels.length}-${index}-${node.section}`;
             const slug = audioSlug(node);
             return (
               <article className="je-card" key={id}>
                 <div className="je-card__body">
-                  {(title || titleEn) && (
-                    <div className="je-card__heading">
-                      {title && <h3 className="je-card__title">{title}</h3>}
-                      {titleEn && <p className="je-card__title-en">{titleEn}</p>}
+                  <div className="je-card__top">
+                    {(title || titleEn) && (
+                      <div className="je-card__heading">
+                        {title && <h3 className="je-card__title">{renderSentences(title, id, 'title', reading)}</h3>}
+                        {titleEn && <p className="je-card__title-en">{renderSentences(titleEn, id, 'titleEn', reading)}</p>}
+                      </div>
+                    )}
+                    <div className="je-card__reads">
+                      {READ_LANGS.map((lang) => {
+                        const key = `${id}-${lang}`;
+                        const steps = readSteps(contentApi, node, slug, lang, locale);
+                        const label = lang === 'zh' ? 'je.readZh' : lang === 'yue' ? 'je.readYue' : 'je.readEn';
+                        return (
+                          <button
+                            key={lang}
+                            type="button"
+                            className="je-btn je-btn--speak"
+                            disabled={steps.length === 0}
+                            onClick={() => toggleRead(key, steps, id)}
+                            title={speaking === key ? t('je.reading') : t(label)}
+                          >
+                            {speaking === key ? '⏹' : '🔊'} {speaking === key ? t('je.reading') : t(label)}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                  {body && <p className="je-card__text">{body}</p>}
-                  {bodyEn && <p className="je-card__text je-card__text--en">{bodyEn}</p>}
-                  <div className="je-card__actions">
-                    {READ_LANGS.map((lang) => {
-                      const key = `${id}-${lang}`;
-                      const steps = readSteps(contentApi, node, slug, lang, locale);
-                      const label = lang === 'zh' ? 'je.readZh' : lang === 'yue' ? 'je.readYue' : 'je.readEn';
-                      return (
-                        <button
-                          key={lang}
-                          type="button"
-                          className="je-btn je-btn--speak"
-                          disabled={steps.length === 0}
-                          onClick={() => toggleRead(key, steps)}
-                          title={speaking === key ? t('je.reading') : t(label)}
-                        >
-                          {speaking === key ? '⏹' : '🔊'} {speaking === key ? t('je.reading') : t(label)}
-                        </button>
-                      );
-                    })}
-                    {node.section && (
+                  </div>
+                  {body && <p className="je-card__text">{renderSentences(body, id, 'content', reading)}</p>}
+                  {bodyEn && <p className="je-card__text je-card__text--en">{renderSentences(bodyEn, id, 'contentEn', reading)}</p>}
+                  {node.section && (
+                    <div className="je-card__actions">
                       <button
                         type="button"
                         className="je-btn je-btn--enter"
@@ -349,10 +468,16 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                       >
                         {t('je.enter')} →
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
-                <Illustration contentApi={contentApi} image={node.image} alt={title || titleEn || t('je.imageAlt')} />
+                <Illustration
+                  contentApi={contentApi}
+                  image={node.image}
+                  alt={title || titleEn || t('je.imageAlt')}
+                  query={searchTerm(title || titleEn || currentTitle)}
+                  hint={t('je.imageSearch')}
+                />
               </article>
             );
           })}

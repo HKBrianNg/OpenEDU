@@ -215,11 +215,15 @@ export function imageCandidates(contentApi: ContentApi, image: string): string[]
 /** 本地 mp3 的三种读音，与语音管理生成的 _zh / _yue / _en 文件名一致。 */
 export type ReadLang = 'zh' | 'yue' | 'en';
 
+/** 卡片上可见的文字区块，供朗读高亮定位 */
+export type ReadField = 'title' | 'content' | 'titleEn' | 'contentEn';
+
 export interface ReadStep {
   /** 有值时先播本地 mp3；加载或播放失败才回退浏览器朗读 */
   url?: string;
   text: string;
   lang: string;
+  field: ReadField;
 }
 
 const AUDIO_DIR = `${DATA_DIR}/audio`;
@@ -266,10 +270,10 @@ export function readSteps(
   const body = displayText(english ? node.text.en : node.text[chineseKey] || node.text.zh).trim();
   const steps: ReadStep[] = [];
   if (title) {
-    steps.push({ url: slug ? audioUrl(contentApi, slug, 'title', lang) : undefined, text: title, lang: speechLang });
+    steps.push({ url: slug ? audioUrl(contentApi, slug, 'title', lang) : undefined, text: title, lang: speechLang, field: english ? 'titleEn' : 'title' });
   }
   if (body) {
-    steps.push({ url: slug ? audioUrl(contentApi, slug, 'content', lang) : undefined, text: body, lang: speechLang });
+    steps.push({ url: slug ? audioUrl(contentApi, slug, 'content', lang) : undefined, text: body, lang: speechLang, field: english ? 'contentEn' : 'content' });
   }
   return steps;
 }

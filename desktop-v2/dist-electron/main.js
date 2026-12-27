@@ -1588,6 +1588,33 @@ function voiceContentFile(project, projectDir, link) {
   if (!found) throw new Error("contentNotFound");
   return found;
 }
+function voiceBookSections(contentFile) {
+  const dir = dirname(contentFile);
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  const visit = (link, depth, chapter, root) => {
+    if (depth > 4 || result.length >= 200) return;
+    const name = link.trim();
+    if (!name || name !== basename(name) || !/\.json$/i.test(name) || seen.has(name.toLowerCase())) return;
+    const file = join(dir, name);
+    if (!existsSync(file)) return;
+    seen.add(name.toLowerCase());
+    const content = readJson(file, null);
+    if (content === null || content === void 0) return;
+    if (!root) result.push({ path: name, chapter, content });
+    const page = obj(content);
+    for (const key of ["chapters", "sections", "items"]) {
+      for (const value of arr(page[key])) {
+        const row = obj(value);
+        const child = String(pick(row, ["section"]) ?? "");
+        const label = root ? String(pick(obj(row.title), ["zh"]) ?? pick(row, ["name"]) ?? "") : chapter;
+        if (child) visit(child, depth + 1, label, false);
+      }
+    }
+  };
+  visit(basename(contentFile), 0, "", true);
+  return result;
+}
 function voiceStemOf(params, project, projectDir) {
   const raw = str(params, ["chapter", "contentLink", "link"]);
   const data = readJson(join(projectDir, "data.json"), {});
@@ -1614,9 +1641,11 @@ function defaultVoice(lang) {
 }
 function isTransientTtsError(err) {
   const message = String((err == null ? void 0 : err.message) ?? "");
-  return /Stream closed before the synthesis completed|Edge TTS WebSocket error|synthesis timed out|closed before initialization|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(message);
+  return /Stream closed before the synthesis completed|Edge TTS WebSocket error|Unexpected server response: (?:429|5\d{2})|synthesis timed out|connection timed out|closed before initialization|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(message);
 }
 const PREVIEW_MAX_ATTEMPTS = 3;
+const GENERATE_MAX_ATTEMPTS = 3;
+const GENERATE_GAP_MS = 200;
 const MAX_VOICE_SLUG = 160;
 async function handleVoice(action, params, ctx) {
   switch (action) {
@@ -1694,7 +1723,8 @@ async function handleVoice(action, params, ctx) {
         chapters: arr(data.chapters),
         stem,
         chapter: link,
-        audioFile: relOf(ctx.contentRoot, metaFile)
+        audioFile: relOf(ctx.contentRoot, metaFile),
+        sections: voiceIsBooksProject(project) ? voiceBookSections(contentFile) : []
       };
     }
     case "generate": {
@@ -1717,6 +1747,7 @@ async function handleVoice(action, params, ctx) {
       meta.entries = obj(meta.entries);
       let generated = 0;
       let skipped = 0;
+      const failures = [];
       try {
         for (const entry of entries) {
           if (job.cancelled) break;
@@ -1746,14 +1777,28 @@ async function handleVoice(action, params, ctx) {
             skipped += 1;
             continue;
           }
-          const engine = new tts.MsEdgeTTS({ enableLogger: false });
-          try {
-            await engine.setMetadata(voice, TTS_FORMAT);
-            const { audioStream } = engine.toStream(text, { rate: TTS_RATE });
-            const chunks = [];
-            for await (const chunk of audioStream) chunks.push(Buffer.from(chunk));
-            const buffer = Buffer.concat(chunks);
-            if (buffer.length === 0) throw new Error("tts 返回空音频");
+          let buffer = null;
+          let lastError;
+          for (let attempt = 1; attempt <= GENERATE_MAX_ATTEMPTS; attempt += 1) {
+            const engine = new tts.MsEdgeTTS({ enableLogger: false });
+            try {
+              await engine.setMetadata(voice, TTS_FORMAT);
+              const { audioStream } = engine.toStream(text, { rate: TTS_RATE });
+              const chunks = [];
+              for await (const chunk of audioStream) chunks.push(Buffer.from(chunk));
+              const data = Buffer.concat(chunks);
+              if (data.length === 0) throw new Error("tts 返回空音频");
+              buffer = data;
+              break;
+            } catch (err) {
+              lastError = err;
+              if (!isTransientTtsError(err) || attempt === GENERATE_MAX_ATTEMPTS) break;
+              await new Promise((resolve2) => setTimeout(resolve2, 500 * attempt));
+            } finally {
+              engine.close();
+            }
+          }
+          if (buffer !== null) {
             mkdirSync(dirname(target), { recursive: true });
             writeFileSync(target, buffer);
             byIndex[key] = {
@@ -1765,21 +1810,18 @@ async function handleVoice(action, params, ctx) {
             entriesMeta[String(index)] = byIndex;
             meta.entries = entriesMeta;
             generated += 1;
-          } catch (err) {
-            byIndex[key] = {
-              ok: false,
-              error: String(err.message).slice(0, 200)
-            };
+          } else {
+            const message = String((lastError == null ? void 0 : lastError.message) ?? lastError ?? "unknown");
+            byIndex[key] = { ok: false, error: message.slice(0, 200) };
             entriesMeta[String(index)] = byIndex;
             meta.entries = entriesMeta;
-            throw err;
-          } finally {
-            engine.close();
+            failures.push(`${fileName}: ${message.slice(0, 120)}`);
           }
           writeJson(metaFile, meta);
+          if (!job.cancelled) await new Promise((resolve2) => setTimeout(resolve2, GENERATE_GAP_MS));
         }
         writeJson(metaFile, meta);
-        return { jobId, generated, skipped, cancelled: job.cancelled, total: entries.length };
+        return { jobId, generated, skipped, cancelled: job.cancelled, total: entries.length, failed: failures.length, failures };
       } finally {
         voiceJobs.delete(jobId);
       }

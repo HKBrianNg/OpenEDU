@@ -172,6 +172,29 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
       index += 1;
     });
   });
+  // 新结构把章内细目拆到同目录的 <section>.json；后端 voice.load 用 sections 一并返回。
+  // slug 由英文标题派生，与少年百科全书插件 audioSlug(node) 一致，生成后即可本地播放。
+  asArray(payload.sections).forEach((sectionValue) => {
+    const section = asRecord(sectionValue);
+    const page = asRecord(section.content);
+    const name = asString(section.chapter) || chapterName;
+    const rows = [...asArray(page.chapters), ...asArray(page.sections), ...asArray(page.items)];
+    rows.forEach((rowValue) => {
+      const row = asRecord(rowValue);
+      const title = asRecord(row.title);
+      const titleZh = localized(title, 'zh');
+      const titleEn = localized(title, 'en');
+      const body = title.content ?? row.content;
+      const bodyZh = localized(body, 'zh');
+      const bodyEn = localized(body, 'en');
+      // 没有英文标题就没有对应 mp3（插件 audioSlug 为空只走 TTS 兜底），不必列条目。
+      if (!titleEn || (!titleZh && !bodyZh && !bodyEn)) return;
+      const slug = entrySlug(titleZh, titleEn, index, `${stem}|${name}`);
+      if (titleZh || titleEn) push(index, 'title', titleZh, titleEn, name, slug);
+      if (bodyZh || bodyEn) push(index, 'content', bodyZh, bodyEn, name, slug);
+      index += 1;
+    });
+  });
   return entries;
 }
 
@@ -446,20 +469,24 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
           force,
         });
         const payload = asRecord(result);
-        generated += asNumber(payload.generated ?? asRecord(payload.data).generated);
-        skipped += asNumber(payload.skipped ?? asRecord(payload.data).skipped);
+        const data = asRecord(payload.data);
+        generated += asNumber(payload.generated ?? data.generated);
+        skipped += asNumber(payload.skipped ?? data.skipped);
+        for (const row of asArray(payload.failures ?? data.failures)) {
+          failures.push(`${group.lang}: ${asString(row)}`);
+        }
       } catch (reason) {
         failures.push(`${group.lang}: ${errorMessage(reason)}`);
       }
       completed += group.tasks.length;
       setProgress({ done: completed, total });
     }
+    // loadProject 会清空 error/status，所以生成结果要等它刷新完再显示。
+    await loadProject(project, isBooksProject ? '' : chapterFilter);
+    setStatus(`${t('dataAdmin.voice.generateDone')} (+${generated}, ${t('dataAdmin.voice.skipped')} ${skipped})`);
     if (failures.length > 0) {
       setError(`${t('dataAdmin.voice.generateFailed')}: ${failures.join('；')}`);
-    } else {
-      setStatus(`${t('dataAdmin.voice.generateDone')} (+${generated}, ${t('dataAdmin.voice.skipped')} ${skipped})`);
     }
-    await loadProject(project, isBooksProject ? '' : chapterFilter);
     setGenerating(false);
   };
 

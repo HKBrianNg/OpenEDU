@@ -14,6 +14,10 @@
 }
 
 .je-bar {
+  /* 顶层目录固定：页面在平台 tab 的滚动容器里，sticky 相对该容器生效 */
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -146,8 +150,24 @@
   display: flex;
   flex-direction: column;
 }
+.je-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
 .je-card__heading {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0 0 16px;
+}
+.je-card__reads {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 .je-card__title {
   margin: 0;
@@ -177,6 +197,15 @@
   color: #334155;
   font-size: 19px;
 }
+.je-sentence {
+  border-radius: 4px;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.je-sentence--active {
+  background: #fde68a;
+  box-shadow: 0 0 0 2px #fde68a;
+  color: #1f2937;
+}
 .je-card__actions {
   display: flex;
   align-items: center;
@@ -196,20 +225,33 @@
 .je-btn--enter:hover:not(:disabled) {
   background: #ccfbf1;
 }
-.je-card__img {
+.je-card__media {
   flex: 0 0 360px;
   width: 360px;
-  height: auto;
   align-self: flex-start;
+  display: block;
+  text-decoration: none;
+}
+.je-card__img {
+  display: block;
+  width: 100%;
+  height: auto;
   border-radius: 12px;
   background: #f8fafc;
+}
+.je-card__media .je-card__img {
+  cursor: pointer;
+}
+.je-card__media:hover .je-card__img,
+.je-card__media:focus-visible .je-card__img {
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.45);
 }
 
 @media (max-width: 900px) {
   .je-grid {
     grid-template-columns: 1fr;
   }
-  .je-card__img {
+  .je-card__media {
     flex-basis: 280px;
     width: 280px;
   }
@@ -218,7 +260,7 @@
   .je-card {
     flex-direction: column;
   }
-  .je-card__img {
+  .je-card__media {
     flex-basis: auto;
     width: 100%;
   }

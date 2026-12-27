@@ -1328,6 +1328,36 @@ function voiceContentFile(project: string, projectDir: string, link: string): st
   return found;
 }
 
+/** Books 新结构：chapters/sections/items 的 section 指向同目录 .json，逐层读出供语音管理列条目。 */
+function voiceBookSections(contentFile: string): Array<{ path: string; chapter: string; content: unknown }> {
+  const dir = dirname(contentFile);
+  const seen = new Set<string>();
+  const result: Array<{ path: string; chapter: string; content: unknown }> = [];
+  const visit = (link: string, depth: number, chapter: string, root: boolean) => {
+    if (depth > 4 || result.length >= 200) return;
+    const name = link.trim();
+    // 只允许同目录的 .json；空档（0 字节）与坏档跳过，不阻塞整个项目。
+    if (!name || name !== basename(name) || !/\.json$/i.test(name) || seen.has(name.toLowerCase())) return;
+    const file = join(dir, name);
+    if (!existsSync(file)) return;
+    seen.add(name.toLowerCase());
+    const content = readJson<unknown>(file, null);
+    if (content === null || content === undefined) return;
+    if (!root) result.push({ path: name, chapter, content });
+    const page = obj(content);
+    for (const key of ['chapters', 'sections', 'items']) {
+      for (const value of arr(page[key])) {
+        const row = obj(value);
+        const child = String(pick(row, ['section']) ?? '');
+        const label = root ? String(pick(obj(row.title), ['zh']) ?? pick(row, ['name']) ?? '') : chapter;
+        if (child) visit(child, depth + 1, label, false);
+      }
+    }
+  };
+  visit(basename(contentFile), 0, '', true);
+  return result;
+}
+
 function voiceStemOf(params: Params, project: string, projectDir: string): { stem: string; link: string } {
   const raw = str(params, ['chapter', 'contentLink', 'link']);
   const data = readJson<Dict>(join(projectDir, 'data.json'), {});
@@ -1361,10 +1391,14 @@ function defaultVoice(lang: string): string {
 /** Edge TTS 偶尔会在 turn.end 之前关掉 WebSocket；这类断流可以换新连接重试。 */
 function isTransientTtsError(err: unknown): boolean {
   const message = String((err as Error)?.message ?? '');
-  return /Stream closed before the synthesis completed|Edge TTS WebSocket error|synthesis timed out|closed before initialization|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(message);
+  return /Stream closed before the synthesis completed|Edge TTS WebSocket error|Unexpected server response: (?:429|5\d{2})|synthesis timed out|connection timed out|closed before initialization|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up/i.test(message);
 }
 
 const PREVIEW_MAX_ATTEMPTS = 3;
+/** 批量生成同样会碰到 503 / 断流；逐条换新连接重试，失败也不阻断后面的条目。 */
+const GENERATE_MAX_ATTEMPTS = 3;
+/** 连续开太多 WebSocket 容易被 503 限流，逐条之间留一点间隔。 */
+const GENERATE_GAP_MS = 200;
 /** mp3 文件名上限：超长 slug 会在 Windows 上写档失败，直接给出明确错误。 */
 const MAX_VOICE_SLUG = 160;
 
@@ -1453,6 +1487,7 @@ async function handleVoice(
         stem,
         chapter: link,
         audioFile: relOf(ctx.contentRoot, metaFile),
+        sections: voiceIsBooksProject(project) ? voiceBookSections(contentFile) : [],
       };
     }
 
@@ -1476,6 +1511,7 @@ async function handleVoice(
       meta.entries = obj(meta.entries);
       let generated = 0;
       let skipped = 0;
+      const failures: string[] = [];
       try {
         for (const entry of entries) {
           if (job.cancelled) break;
@@ -1513,14 +1549,29 @@ async function handleVoice(
             skipped += 1;
             continue;
           }
-          const engine: EdgeTtsInstance = new tts.MsEdgeTTS({ enableLogger: false });
-          try {
-            await engine.setMetadata(voice, TTS_FORMAT);
-            const { audioStream } = engine.toStream(text, { rate: TTS_RATE });
-            const chunks: Buffer[] = [];
-            for await (const chunk of audioStream) chunks.push(Buffer.from(chunk));
-            const buffer = Buffer.concat(chunks);
-            if (buffer.length === 0) throw new Error('tts 返回空音频');
+          // 每次尝试都新建连接；503 / turn.end 缺失等瞬时错误退避后重试。
+          let buffer: Buffer | null = null;
+          let lastError: unknown;
+          for (let attempt = 1; attempt <= GENERATE_MAX_ATTEMPTS; attempt += 1) {
+            const engine: EdgeTtsInstance = new tts.MsEdgeTTS({ enableLogger: false });
+            try {
+              await engine.setMetadata(voice, TTS_FORMAT);
+              const { audioStream } = engine.toStream(text, { rate: TTS_RATE });
+              const chunks: Buffer[] = [];
+              for await (const chunk of audioStream) chunks.push(Buffer.from(chunk));
+              const data = Buffer.concat(chunks);
+              if (data.length === 0) throw new Error('tts 返回空音频');
+              buffer = data;
+              break;
+            } catch (err) {
+              lastError = err;
+              if (!isTransientTtsError(err) || attempt === GENERATE_MAX_ATTEMPTS) break;
+              await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+            } finally {
+              engine.close();
+            }
+          }
+          if (buffer !== null) {
             mkdirSync(dirname(target), { recursive: true });
             writeFileSync(target, buffer);
             byIndex[key] = {
@@ -1532,21 +1583,19 @@ async function handleVoice(
             entriesMeta[String(index)] = byIndex;
             meta.entries = entriesMeta;
             generated += 1;
-          } catch (err) {
-            byIndex[key] = {
-              ok: false,
-              error: String((err as Error).message).slice(0, 200),
-            };
+          } else {
+            const message = String((lastError as Error)?.message ?? lastError ?? 'unknown');
+            byIndex[key] = { ok: false, error: message.slice(0, 200) };
             entriesMeta[String(index)] = byIndex;
             meta.entries = entriesMeta;
-            throw err;
-          } finally {
-            engine.close();
+            failures.push(`${fileName}: ${message.slice(0, 120)}`);
           }
+          // 逐条落盘元数据：即使后面某条失败或用户中断，已完成条目的状态也不丢。
           writeJson(metaFile, meta);
+          if (!job.cancelled) await new Promise((resolve) => setTimeout(resolve, GENERATE_GAP_MS));
         }
         writeJson(metaFile, meta);
-        return { jobId, generated, skipped, cancelled: job.cancelled, total: entries.length };
+        return { jobId, generated, skipped, cancelled: job.cancelled, total: entries.length, failed: failures.length, failures };
       } finally {
         voiceJobs.delete(jobId);
       }

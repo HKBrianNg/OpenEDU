@@ -23,6 +23,7 @@ const messages: Messages = {
     'je.readEn': '英文',
     'je.reading': '朗读中（再点停止）',
     'je.imageAlt': '插图',
+    'je.imageSearch': '点图片用 Bing 搜相关图片',
   },
   'zh-TW': {
     'je.menu.title': '少年百科全書',
@@ -43,6 +44,7 @@ const messages: Messages = {
     'je.readEn': '英文',
     'je.reading': '朗讀中（再點停止）',
     'je.imageAlt': '插圖',
+    'je.imageSearch': '點圖片用 Bing 搜相關圖片',
   },
   en: {
     'je.menu.title': 'Junior Encyclopedia',
@@ -63,6 +65,7 @@ const messages: Messages = {
     'je.readEn': 'English',
     'je.reading': 'Reading (tap to stop)',
     'je.imageAlt': 'Illustration',
+    'je.imageSearch': 'Click the image to search related pictures on Bing',
   },
 };
 

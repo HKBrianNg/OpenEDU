@@ -631,6 +631,7 @@ export function applyTemplateText(
   templateText: string,
   edited: string,
   filenames: string[],
+  clearMissing = false,
 ): TemplateApplyResult {
   const spec = templateBook(jsonText, templateText);
   if (!spec) return { json: jsonText, updated: 0, added: 0, unmatched: [] };
@@ -642,7 +643,8 @@ export function applyTemplateText(
   let updated = 0;
   let added = 0;
   const unmatched: string[] = [];
-  parseTextBlocks(edited, filenames).forEach(({ key, text }) => {
+  const blocks = parseTextBlocks(edited, filenames);
+  blocks.forEach(({ key, text }) => {
     const filename = resolveFilename(key, filenames);
     // 蓝本模板只接受真实来源图片名，避免 ### 打错字就凭空生出一条细目。
     if (spec.blueprint && !filenames.includes(filename)) {
@@ -656,6 +658,24 @@ export function applyTemplateText(
     if (known.has(filename)) updated += 1;
     else added += 1;
   });
+  // 右栏删掉的分块要真的从结果里清掉，否则保存会把旧文字原样写回。
+  if (clearMissing) {
+    const covered = new Set(blocks.map(({ key }) => resolveFilename(key, filenames)));
+    templateRows(spec.book).rows.forEach((row) => {
+      const name = asString(row.filename) || asString(row.image);
+      if (!name || covered.has(name)) return;
+      const title = dict(row.title);
+      for (const field of ['zh', 'zh-TW', 'en']) {
+        if (field in title) title[field] = '';
+      }
+      const content = dict(title.content);
+      for (const field of ['zh', 'zh-TW', 'en']) {
+        if (field in content) content[field] = '';
+      }
+      title.content = content;
+      row.title = title;
+    });
+  }
   return { json: JSON.stringify(spec.book, null, 2), updated, added, unmatched };
 }
 
@@ -860,7 +880,9 @@ export function collectDoneImages(jsonText: string): Set<string> {
   } catch {
     return done;
   }
-  extractEntries(parsed).forEach(({ filename }) => {
+  extractEntries(parsed).forEach(({ filename, item }) => {
+    // 文字被清空的条目不再算「已完成」，让清空后可以重新识别。
+    if (!itemText(item).trim()) return;
     filename
       .split(',')
       .map((name) => name.trim())
@@ -879,16 +901,28 @@ export function renderEditableText(jsonText: string): string {
     return '';
   }
   return extractEntries(parsed)
-    .map(({ item, key }) => `### ${key}\n${itemText(item)}`)
-    .filter((block) => block !== '### \n')
+    .map(({ item, key }) => ({ key, text: itemText(item) }))
+    .filter(({ text }) => text.trim() !== '')
+    .map(({ key, text }) => `### ${key}\n${text}`)
     .join('\n\n');
+}
+
+/** 清空文字用：把结果 JSON 里所有已攫取文字清空，保留结构与图片对应关系。 */
+export function clearEditableText(
+  jsonText: string,
+  templateText: string | null,
+  filenames: string[],
+): string {
+  if (templateText) return applyTemplateText(jsonText, templateText, '', filenames, true).json;
+  return applyEditableText(jsonText, '', true).json;
 }
 
 /** 把用户改过的文字写回新结构的 content 或旧结构的 content.zh，其余字段保持不变。 */
 export function applyEditableText(
   jsonText: string,
   edited: string,
-): { json: string; updated: number; unmatched: string[] } {
+  clearMissing = false,
+): { json: string; updated: number; cleared: number; unmatched: string[] } {
   const blocks = new Map<string, string>();
   const parts = edited.split(/^###[ \t]+(.+?)[ \t]*$/m);
   for (let index = 1; index < parts.length; index += 2) {
@@ -903,15 +937,22 @@ export function applyEditableText(
   }
   const entries = extractEntries(parsed);
   let updated = 0;
+  let cleared = 0;
   entries.forEach(({ item, key }) => {
-    if (!blocks.has(key)) return;
-    setItemText(item, blocks.get(key) ?? '');
-    updated += 1;
+    if (blocks.has(key)) {
+      setItemText(item, blocks.get(key) ?? '');
+      updated += 1;
+    } else if (clearMissing) {
+      // 右栏删掉的区块＝用户要清掉的旧文字，不能保留在结果里。
+      setItemText(item, '');
+      cleared += 1;
+    }
   });
   const known = new Set(entries.map(({ key }) => key));
   return {
     json: JSON.stringify(parsed, null, 2),
     updated,
+    cleared,
     unmatched: [...blocks.keys()].filter((name) => !known.has(name)),
   };
 }

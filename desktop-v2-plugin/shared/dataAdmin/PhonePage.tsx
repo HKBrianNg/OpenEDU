@@ -23,6 +23,7 @@ import {
   applyTemplateText,
   applyExternalText,
   chapterImageLink,
+  clearEditableText,
   collectDoneImages,
   fetchInstalledModels,
   fetchTemplateText,
@@ -815,7 +816,8 @@ export function PhonePage({
     setStatus(t('dataAdmin.phone.aiStopped'));
   };
 
-  /** 把用户在右栏改过的文字写回 JSON，再存到 openEDU/tmp。 */
+  /** 把用户在右栏改过的文字写回 JSON，再存到 openEDU/tmp。
+   *  右栏是权威内容：被删掉或清空的区块也一并从结果里清掉，避免保存后旧文字又回来。 */
   const saveJson = async () => {
     setBusy(true);
     setError('');
@@ -826,18 +828,47 @@ export function PhonePage({
       }
       const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
       const applied = templatePath
-        ? applyTemplateText(contentJson, templateRaw, editableText, filenames)
-        : { ...applyEditableText(contentJson, editableText), added: 0 };
+        ? applyTemplateText(contentJson, templateRaw, editableText, filenames, true)
+        : { ...applyEditableText(contentJson, editableText, true), added: 0 };
       const outputFile = commitResultName();
       const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: applied.json });
       setContentJson(applied.json);
+      // 用真正落盘的 JSON 重绘右栏，用户看到的就是文件里的内容。
+      setEditableText(renderEditableText(applied.json));
       const file = pickText(result, 'file', 'path') || `tmp/${outputFile}`;
       setSavedFile(file);
       setStatus(
-        `${t('dataAdmin.phone.jsonSaved', 'Saved')}: ${file}` +
+        `${t('dataAdmin.phone.jsonSaved', '已保存')}: ${file}` +
           ` · ${t('dataAdmin.phone.aiUpdated')}: ${applied.updated}` +
           (applied.unmatched.length ? ` · ${t('dataAdmin.phone.aiUnmatched')}: ${applied.unmatched.join(', ')}` : ''),
       );
+    } catch (reason) {
+      setError(`${t('dataAdmin.phone.saveFail', 'Save failed')}: ${errorMessage(reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 清空文字要真的落盘：立刻把结果 JSON 里所有攫取文字清空并写到 openEDU/tmp。 */
+  const clearText = async () => {
+    if (busy || aiRunning) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (templatePath && !templateRaw) {
+        setError(t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板'));
+        return;
+      }
+      const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
+      const json = clearEditableText(contentJson, templatePath ? templateRaw : null, filenames);
+      const outputFile = commitResultName();
+      const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json });
+      const file = pickText(result, 'file', 'path') || `tmp/${outputFile}`;
+      setContentJson(json);
+      setEditableText('');
+      setSavedFile(file);
+      setLogText('');
+      setStatus(`${t('dataAdmin.phone.aiClearDone', '已清空文字')}: ${file}`);
     } catch (reason) {
       setError(`${t('dataAdmin.phone.saveFail', 'Save failed')}: ${errorMessage(reason)}`);
     } finally {
@@ -1162,7 +1193,7 @@ export function PhonePage({
               <StyledButton onClick={() => void applyExternal()} disabled={busy || aiRunning}>{t('dataAdmin.phone.externalApply', '用元宝文字生成 JSON')}</StyledButton>
               <StyledButton onClick={() => void runTranslation()} disabled={busy || aiRunning}>{t('dataAdmin.phone.translate', '產生英文翻譯')}</StyledButton>
               <StyledButton onClick={() => void loadResult()} disabled={aiRunning}>{t('dataAdmin.phone.aiReload')}</StyledButton>
-              <StyledButton onClick={() => setEditableText('')}>{t('dataAdmin.phone.aiClear')}</StyledButton>
+              <StyledButton onClick={() => void clearText()} disabled={busy || aiRunning}>{t('dataAdmin.phone.aiClear')}</StyledButton>
               <StyledButton onClick={() => setZoomOpen(true)}>{t('dataAdmin.phone.zoomEdit', '放大编辑')}</StyledButton>
             </div>
             <div style={mutedStyle}>{t('dataAdmin.phone.externalHint', '把元宝识别的文字按 ### 图片名（或 ### 1、### 2）贴在上面，点「用元宝文字生成 JSON」；中文进 zh、英文进 en，新章节自动编号 1.jpg…')}</div>

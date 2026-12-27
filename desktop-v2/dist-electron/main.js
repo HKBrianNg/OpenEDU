@@ -1,5 +1,5 @@
 import { ipcMain, dialog, app, BrowserWindow, shell } from "electron";
-import path, { resolve, extname, join, dirname, basename, isAbsolute, relative } from "node:path";
+import path, { resolve, extname, join, basename, dirname, isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto, { randomUUID } from "node:crypto";
 import fs, { existsSync, statSync, readdirSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, accessSync, constants, openSync, readSync, closeSync } from "node:fs";
@@ -565,6 +565,7 @@ const MODULE_NAMESPACES = [
   "images",
   "voice",
   "phone",
+  "imageedit",
   "onedrive"
 ];
 function isAdminDataNamespace(value) {
@@ -582,6 +583,8 @@ async function handleModuleRequest(namespace, action, params, ctx) {
       return handleVoice(action, params, ctx);
     case "phone":
       return handlePhone(action, params, ctx);
+    case "imageedit":
+      return handleImageEdit(action, params, ctx);
     case "onedrive":
       return handleOneDrive(action, params);
     default:
@@ -2073,6 +2076,78 @@ async function handlePhone(action, params, ctx) {
         (segment) => Array.isArray(segment) && typeof segment[0] === "string" ? segment[0] : ""
       ).join("");
       return { text: translated };
+    }
+    default:
+      return unsupported(action);
+  }
+}
+const IMAGE_EDIT_EXTS = /* @__PURE__ */ new Set([".jpg", ".jpeg", ".png", ".webp"]);
+function imageEditTmp(ctx) {
+  return inside(ctx.contentRoot, "tmp");
+}
+function imageEditFile(params) {
+  const raw = str(params, ["file", "name", "rel"]);
+  if (/[\\/\0]/.test(raw)) throw new Error("invalidFileName");
+  const name = safeName(raw, "");
+  const ext = extname(name).toLowerCase();
+  if (!name || !IMAGE_EDIT_EXTS.has(ext) || name.startsWith("..")) throw new Error("invalidFileName");
+  if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) throw new Error("invalidFileName");
+  return ext === ".jpeg" ? `${name.slice(0, -5)}.jpg` : name;
+}
+function imageEditMagic(buffer, ext) {
+  if (ext === ".jpg") return buffer[0] === 255 && buffer[1] === 216;
+  if (ext === ".png") return buffer.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]));
+  if (ext === ".webp") {
+    return buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP";
+  }
+  return false;
+}
+function handleImageEdit(action, params, ctx) {
+  const tmp = imageEditTmp(ctx);
+  switch (action) {
+    case "state": {
+      return { dir: "tmp", root: tmp, exists: existsSync(tmp) };
+    }
+    case "list": {
+      if (!existsSync(tmp)) return { dir: "tmp", files: [] };
+      const files = readdirSync(tmp, { withFileTypes: true }).filter((entry) => entry.isFile() && IMAGE_EDIT_EXTS.has(extname(entry.name).toLowerCase())).map((entry) => {
+        const full = join(tmp, entry.name);
+        let size = 0;
+        let mtime = 0;
+        try {
+          const stat = statSync(full);
+          size = stat.size;
+          mtime = stat.mtimeMs;
+        } catch {
+        }
+        return { name: entry.name, file: entry.name, size, mtime };
+      });
+      files.sort((a, b) => a.name.localeCompare(b.name, void 0, { numeric: true }));
+      return { dir: "tmp", root: tmp, files };
+    }
+    case "readImage": {
+      const file = inside(tmp, imageEditFile(params));
+      return { dataUrl: dataUrlOfFile(file, MAX_IMAGE) };
+    }
+    case "saveImage": {
+      const name = imageEditFile(params);
+      const decoded = decodeDataUrl(pick(params, ["dataUrl", "data", "image"]), MAX_IMAGE);
+      const ext = extname(name).toLowerCase();
+      const expected = MIME_BY_EXT[ext];
+      if (decoded.mime !== expected || !imageEditMagic(decoded.buffer, ext)) throw new Error("invalidImage");
+      mkdirSync(tmp, { recursive: true });
+      let target = inside(tmp, name);
+      const overwrite = bool(params, ["overwrite"], false);
+      if (existsSync(target) && !overwrite) {
+        const stem = name.slice(0, -ext.length);
+        let suffix = 1;
+        while (suffix < 100 && existsSync(inside(tmp, `${stem}_${suffix}${ext}`))) suffix += 1;
+        if (suffix >= 100) throw new Error("fileExists");
+        target = inside(tmp, `${stem}_${suffix}${ext}`);
+      }
+      writeFileSync(target, decoded.buffer);
+      const actual = basename(target);
+      return { file: `tmp/${actual}`, name: actual, size: decoded.buffer.length };
     }
     default:
       return unsupported(action);

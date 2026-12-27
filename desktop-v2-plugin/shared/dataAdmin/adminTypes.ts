@@ -7,7 +7,7 @@ export interface AdminPageProps {
   t: Translate;
 }
 
-export type AdminNamespace = 'songs' | 'videos' | 'images' | 'voice' | 'phone' | 'onedrive';
+export type AdminNamespace = 'songs' | 'videos' | 'images' | 'voice' | 'phone' | 'imageedit' | 'onedrive';
 
 export interface SongRow {
   name: string;

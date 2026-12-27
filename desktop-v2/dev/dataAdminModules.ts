@@ -1,4 +1,4 @@
-// Dev-only Node 实现：/data-admin/module 的六个数据管理命名空间分派。
+// Dev-only Node 实现：/data-admin/module 的数据管理命名空间分派。
 // 仅在 Vite dev server 中使用；不引入新依赖，不向插件暴露 node/electron API。
 
 import { spawn } from 'node:child_process';
@@ -51,6 +51,7 @@ export const MODULE_NAMESPACES: readonly AdminDataNamespace[] = [
   'images',
   'voice',
   'phone',
+  'imageedit',
   'onedrive',
 ];
 
@@ -75,6 +76,8 @@ export async function handleModuleRequest(
       return handleVoice(action, params, ctx);
     case 'phone':
       return handlePhone(action, params, ctx);
+    case 'imageedit':
+      return handleImageEdit(action, params, ctx);
     case 'onedrive':
       return handleOneDrive(action, params, ctx);
     default:
@@ -1896,6 +1899,98 @@ async function handlePhone(
         )
         .join('');
       return { text: translated };
+    }
+
+    default:
+      return unsupported(action);
+  }
+}
+
+/* ────────────────────────── imageedit（AI 修图） ────────────────────────── */
+
+const IMAGE_EDIT_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+/** 来源与输出都固定在内容仓库的 openEDU/tmp，避免插件写到别的目录。 */
+function imageEditTmp(ctx: ModuleRequestContext): string {
+  return inside(ctx.contentRoot, 'tmp');
+}
+
+function imageEditFile(params: Params): string {
+  const raw = str(params, ['file', 'name', 'rel']);
+  if (/[\\/\0]/.test(raw)) throw new Error('invalidFileName');
+  const name = safeName(raw, '');
+  const ext = extname(name).toLowerCase();
+  if (!name || !IMAGE_EDIT_EXTS.has(ext) || name.startsWith('..')) throw new Error('invalidFileName');
+  if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) throw new Error('invalidFileName');
+  return ext === '.jpeg' ? `${name.slice(0, -5)}.jpg` : name;
+}
+
+function imageEditMagic(buffer: Buffer, ext: string): boolean {
+  if (ext === '.jpg') return buffer[0] === 0xff && buffer[1] === 0xd8;
+  if (ext === '.png') return buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  if (ext === '.webp') {
+    return buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  return false;
+}
+
+function handleImageEdit(
+  action: string,
+  params: Params,
+  ctx: ModuleRequestContext,
+): unknown {
+  const tmp = imageEditTmp(ctx);
+  switch (action) {
+    case 'state': {
+      return { dir: 'tmp', root: tmp, exists: existsSync(tmp) };
+    }
+
+    case 'list': {
+      if (!existsSync(tmp)) return { dir: 'tmp', files: [] };
+      const files = readdirSync(tmp, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && IMAGE_EDIT_EXTS.has(extname(entry.name).toLowerCase()))
+        .map((entry) => {
+          const full = join(tmp, entry.name);
+          let size = 0;
+          let mtime = 0;
+          try {
+            const stat = statSync(full);
+            size = stat.size;
+            mtime = stat.mtimeMs;
+          } catch {
+            /* 忽略 */
+          }
+          return { name: entry.name, file: entry.name, size, mtime };
+        });
+      files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      return { dir: 'tmp', root: tmp, files };
+    }
+
+    case 'readImage': {
+      const file = inside(tmp, imageEditFile(params));
+      return { dataUrl: dataUrlOfFile(file, MAX_IMAGE) };
+    }
+
+    case 'saveImage': {
+      // 成品来自浏览器 canvas；这里只做档名与图片头校验后落盘，不做图像处理。
+      const name = imageEditFile(params);
+      const decoded = decodeDataUrl(pick(params, ['dataUrl', 'data', 'image']), MAX_IMAGE);
+      const ext = extname(name).toLowerCase();
+      const expected = MIME_BY_EXT[ext];
+      if (decoded.mime !== expected || !imageEditMagic(decoded.buffer, ext)) throw new Error('invalidImage');
+      mkdirSync(tmp, { recursive: true });
+      let target = inside(tmp, name);
+      const overwrite = bool(params, ['overwrite'], false);
+      if (existsSync(target) && !overwrite) {
+        const stem = name.slice(0, -ext.length);
+        let suffix = 1;
+        while (suffix < 100 && existsSync(inside(tmp, `${stem}_${suffix}${ext}`))) suffix += 1;
+        if (suffix >= 100) throw new Error('fileExists');
+        target = inside(tmp, `${stem}_${suffix}${ext}`);
+      }
+      writeFileSync(target, decoded.buffer);
+      const actual = basename(target);
+      return { file: `tmp/${actual}`, name: actual, size: decoded.buffer.length };
     }
 
     default:

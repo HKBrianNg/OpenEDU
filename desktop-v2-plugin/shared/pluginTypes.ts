@@ -188,6 +188,7 @@ export type AdminDataNamespace =
   | 'images'
   | 'voice'
   | 'phone'
+  | 'imageedit'
   | 'onedrive';
 
 export interface DataAdminApi {

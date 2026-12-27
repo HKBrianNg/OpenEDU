@@ -1,0 +1,30 @@
+{
+  "id": "data-admin-imageedit",
+  "name": "AI Image Editor",
+  "nameI18n": {
+    "zh-CN": "AI 修图",
+    "zh-TW": "AI 修圖",
+    "en": "AI Image Editor"
+  },
+  "version": "1.0.0",
+  "entitlement": "data-admin",
+  "publisher": "OpenEDU Labs",
+  "description": "多选 openEDU/tmp 里的图片，选本机轻量模型擦字并自动修补，再调整背景色、置中、旋转与图片比例后批量输出。",
+  "descriptionI18n": {
+    "zh-CN": "多选 openEDU/tmp 里的图片，选本机轻量模型擦字并自动修补，再调整背景色、置中、旋转与图片比例后批量输出。",
+    "zh-TW": "多選 openEDU/tmp 裡的圖片，選本機輕量模型擦字並自動修補，再調整背景色、置中、旋轉與圖片比例後批次輸出。",
+    "en": "Multi-select images in openEDU/tmp, erase text and repair with a lightweight local model, then tune background, centering, rotation and aspect ratio before batch export."
+  },
+  "icon": "🪄",
+  "downloads": 600,
+  "rating": 4.6,
+  "ratingCount": 12,
+  "publishedAt": "2026-12-27",
+  "lastUpdated": "2026-12-27",
+  "categories": [
+    "data-admin",
+    "management"
+  ],
+  "enabled": true,
+  "entry": "src/index.tsx"
+}

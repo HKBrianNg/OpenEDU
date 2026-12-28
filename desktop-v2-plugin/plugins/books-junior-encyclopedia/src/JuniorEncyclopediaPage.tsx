@@ -141,6 +141,8 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [error, setError] = useState('');
   const [levels, setLevels] = useState<Level[]>([]);
+  /** 已展开的卡片 id；各层默认全部收起，只显示标题、隐藏正文 */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState('');
   const [reading, setReading] = useState<ReadingMark | null>(null);
@@ -286,6 +288,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
       setStatus('loading');
       setError('');
       setLevels([]);
+      setExpanded(new Set());
       setBusy(false);
       try {
         const data = await loadRoot(contentApi, controller.signal, bust);
@@ -348,6 +351,15 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
     [busy, contentApi, locale, seen],
   );
 
+  const toggleFold = useCallback((key: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
   if (status === 'loading') {
     return <div className="je"><div className="je-state">{t('je.loading')}</div></div>;
   }
@@ -365,6 +377,9 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   }
 
   const current = levels[levels.length - 1];
+  const cardIds = current.nodes.map((node, index) => `${levels.length}-${index}-${node.section}`);
+  const allExpanded = cardIds.length > 0 && cardIds.every((key) => expanded.has(key));
+  const toggleAll = () => setExpanded(allExpanded ? new Set() : new Set(cardIds));
   // 图片搜索的备援主题词：当前这一层的标题（卡片没标题时才用）。
   const currentTitle = pickLocalized(current.pageTitle, locale).text || current.crumb;
   return (
@@ -391,6 +406,11 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
         </nav>
         <div className="je-bar__right">
           <span className="je-count">{current.nodes.length} {t('je.unit')}</span>
+          {cardIds.length > 0 && (
+            <button type="button" className="je-btn" onClick={toggleAll}>
+              {allExpanded ? t('je.collapseAll') : t('je.expandAll')}
+            </button>
+          )}
           <button type="button" className="je-btn" onClick={() => { stopRead(); void load(true); }}>
             {t('je.refresh')}
           </button>
@@ -426,16 +446,25 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
             const bodyEn = displayText(texts.english.text).trim();
             const id = `${levels.length}-${index}-${node.section}`;
             const slug = audioSlug(node);
+            const folded = !expanded.has(id);
             return (
-              <article className="je-card" key={id}>
+              <article className={folded ? 'je-card je-card--folded' : 'je-card'} key={id}>
                 <div className="je-card__body">
                   <div className="je-card__top">
-                    {(title || titleEn) && (
-                      <div className="je-card__heading">
+                    <button
+                      type="button"
+                      className="je-card__toggle"
+                      aria-expanded={!folded}
+                      title={folded ? t('je.expand') : t('je.collapse')}
+                      onClick={() => toggleFold(id)}
+                    >
+                      <span className="je-card__chevron" aria-hidden="true">{folded ? '▸' : '▾'}</span>
+                      <span className="je-card__heading">
                         {title && <h3 className="je-card__title">{renderSentences(title, id, 'title', reading)}</h3>}
                         {titleEn && <p className="je-card__title-en">{renderSentences(titleEn, id, 'titleEn', reading)}</p>}
-                      </div>
-                    )}
+                        {!title && !titleEn && <h3 className="je-card__title">{node.section}</h3>}
+                      </span>
+                    </button>
                     <div className="je-card__reads">
                       {READ_LANGS.map((lang) => {
                         const key = `${id}-${lang}`;
@@ -456,8 +485,8 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                       })}
                     </div>
                   </div>
-                  {body && <p className="je-card__text">{renderSentences(body, id, 'content', reading)}</p>}
-                  {bodyEn && <p className="je-card__text je-card__text--en">{renderSentences(bodyEn, id, 'contentEn', reading)}</p>}
+                  {!folded && body && <p className="je-card__text">{renderSentences(body, id, 'content', reading)}</p>}
+                  {!folded && bodyEn && <p className="je-card__text je-card__text--en">{renderSentences(bodyEn, id, 'contentEn', reading)}</p>}
                   {node.section && (
                     <div className="je-card__actions">
                       <button
@@ -471,13 +500,15 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                     </div>
                   )}
                 </div>
-                <Illustration
-                  contentApi={contentApi}
-                  image={node.image}
-                  alt={title || titleEn || t('je.imageAlt')}
-                  query={searchTerm(title || titleEn || currentTitle)}
-                  hint={t('je.imageSearch')}
-                />
+                {!folded && (
+                  <Illustration
+                    contentApi={contentApi}
+                    image={node.image}
+                    alt={title || titleEn || t('je.imageAlt')}
+                    query={searchTerm(title || titleEn || currentTitle)}
+                    hint={t('je.imageSearch')}
+                  />
+                )}
               </article>
             );
           })}

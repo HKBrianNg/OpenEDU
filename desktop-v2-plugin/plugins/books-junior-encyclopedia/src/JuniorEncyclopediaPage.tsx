@@ -326,7 +326,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
 
   const enter = useCallback(
     async (node: TopicNode) => {
-      if (!node.section || busy || seen.has(node.section)) return;
+      if (!node.hasChildren || !node.section || busy || seen.has(node.section)) return;
       const controller = new AbortController();
       enterCtrl.current = controller;
       setBusy(true);
@@ -487,7 +487,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                   </div>
                   {!folded && body && <p className="je-card__text">{renderSentences(body, id, 'content', reading)}</p>}
                   {!folded && bodyEn && <p className="je-card__text je-card__text--en">{renderSentences(bodyEn, id, 'contentEn', reading)}</p>}
-                  {node.section && (
+                  {node.hasChildren && (
                     <div className="je-card__actions">
                       <button
                         type="button"

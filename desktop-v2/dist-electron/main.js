@@ -2049,6 +2049,18 @@ async function handlePhone(action, params, ctx) {
       const result = readTextCapped(target, ctx);
       return { ...result, json: result.text, file: `tmp/${fileName}` };
     }
+    case "deleteJson": {
+      const fileName = phoneTmpFile(params);
+      const target = inside(inside(ctx.contentRoot, "tmp"), fileName);
+      rmSync(target, { force: true });
+      return { file: `tmp/${fileName}`, deleted: true };
+    }
+    case "deleteJson": {
+      const fileName = phoneTmpFile(params);
+      const target = inside(inside(ctx.contentRoot, "tmp"), fileName);
+      rmSync(target, { force: true });
+      return { file: `tmp/${fileName}`, deleted: true };
+    }
     case "saveImage": {
       const fileName = phoneImageFile(params);
       const target = inside(inside(ctx.contentRoot, "tmp"), fileName);

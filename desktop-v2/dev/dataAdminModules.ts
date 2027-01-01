@@ -1865,6 +1865,13 @@ async function handlePhone(
       return { ...result, json: result.text, file: `tmp/${fileName}` };
     }
 
+    case 'deleteJson': {
+      const fileName = phoneTmpFile(params);
+      const target = inside(inside(ctx.contentRoot, 'tmp'), fileName);
+      rmSync(target, { force: true });
+      return { file: `tmp/${fileName}`, deleted: true };
+    }
+
     case 'saveImage': {
       // 手动攫取图的成品：浏览器 canvas 输出 JPEG dataUrl，这里只解码落盘，不做图像处理。
       const fileName = phoneImageFile(params);

@@ -31,6 +31,8 @@ export interface TopicNode {
   depth: number;
   /** null 表示尚未加载 section 文件 */
   children: SectionPage | null;
+  /** section 文件是否真有下一层内容；false 时是内容末层，不显示「进入」 */
+  hasChildren: boolean;
 }
 
 export interface BookRoot {
@@ -159,7 +161,25 @@ function toNode(value: unknown, depth: number): TopicNode {
     section: safeSection(text(row.section)),
     depth,
     children: null,
+    hasChildren: false,
   };
+}
+
+/** 探测每个节点的 section 文件是否真有子条目；避免空/缺失文件仍显示「进入」。 */
+async function probeChildren(
+  nodes: TopicNode[],
+  contentApi: ContentApi,
+  signal?: AbortSignal,
+  bust = false,
+): Promise<void> {
+  await Promise.all(
+    nodes.map(async (node) => {
+      if (!node.section || node.depth >= MAX_DEPTH) return;
+      const url = contentApi.assetUrl('Books', `${DATA_DIR}/${node.section}`);
+      const dict = await fetchDict(bust ? cacheBust(url) : url, signal);
+      node.hasChildren = Boolean(dict && childArray(dict).length > 0);
+    }),
+  );
 }
 
 export async function loadRoot(
@@ -179,7 +199,9 @@ export async function loadRoot(
   const rootUrl = contentApi.assetUrl('Books', `${DATA_DIR}/${link}`);
   const root = await fetchDict(bust ? cacheBust(rootUrl) : rootUrl, signal);
   if (!root) return null;
-  return { title: localText(root.title), nodes: childArray(root).map((row) => toNode(row, 1)) };
+  const nodes = childArray(root).map((row) => toNode(row, 1));
+  await probeChildren(nodes, contentApi, signal, bust);
+  return { title: localText(root.title), nodes };
 }
 
 export async function loadChildren(
@@ -197,6 +219,7 @@ export async function loadChildren(
   if (dict) {
     page.title = localText(dict.title);
     page.nodes = childArray(dict).map((row) => toNode(row, node.depth + 1));
+    await probeChildren(page.nodes, contentApi, signal, bust);
   }
   node.children = page;
   return page;

@@ -21,9 +21,7 @@ import {
   appendTemplateItems,
   applyEditableText,
   applyTemplateText,
-  applyExternalText,
   chapterImageLink,
-  clearEditableText,
   collectDoneImages,
   fetchInstalledModels,
   fetchTemplateText,
@@ -32,6 +30,7 @@ import {
   fetchVisionOptions,
   imageBase64,
   matchesTemplateImage,
+  normalizeTraditional,
   pullVisionModel,
   readSetting,
   renderEditableText,
@@ -459,6 +458,16 @@ export function PhonePage({
     return next;
   }, [resultDraft]);
 
+  /** 统一落盘入口：先把 zh-TW 按简体刷新成真正的繁体，再写到 openEDU/tmp。 */
+  const saveResult = useCallback(
+    async (file: string, json: string) => {
+      const normalized = normalizeTraditional(json);
+      const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file, json: normalized });
+      return { json: normalized, result };
+    },
+    [dataApi],
+  );
+
   const loadState = useCallback(async () => {
     setError('');
     try {
@@ -686,10 +695,10 @@ export function PhonePage({
         controller.signal,
         (done, total) => setProgress({ done, total }),
       );
-      await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: result.json });
-      setContentJson(result.json);
-      setEditableText(renderEditableText(result.json));
-      setSavedFile(`tmp/${outputFile}`);
+      const saved = await saveResult(outputFile, result.json);
+      setContentJson(saved.json);
+      setEditableText(renderEditableText(saved.json));
+      setSavedFile(pickText(saved.result, 'file', 'path') || `tmp/${outputFile}`);
       setLogText(result.failed.join('\n'));
       setStatus(
         `${t('dataAdmin.phone.translateDone')}: ${result.translated}` +
@@ -725,8 +734,7 @@ export function PhonePage({
 
     const outputFile = commitResultName();
     const readTarget = () => adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
-    const writeTarget = (json: string) =>
-      adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json });
+    const writeTarget = (json: string) => saveResult(outputFile, json);
 
     setAiRunning(true);
     setError('');
@@ -776,7 +784,8 @@ export function PhonePage({
         json = templatePath
           ? appendTemplateItems(json, templateRaw, items)
           : appendBookItems(json, items);
-        await writeTarget(json);
+        const saved = await writeTarget(json);
+        json = saved.json;
         setContentJson(json);
         setEditableText(renderEditableText(json));
         if (result.empty) {
@@ -831,11 +840,11 @@ export function PhonePage({
         ? applyTemplateText(contentJson, templateRaw, editableText, filenames, true)
         : { ...applyEditableText(contentJson, editableText, true), added: 0 };
       const outputFile = commitResultName();
-      const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: applied.json });
-      setContentJson(applied.json);
+      const saved = await saveResult(outputFile, applied.json);
+      setContentJson(saved.json);
       // 用真正落盘的 JSON 重绘右栏，用户看到的就是文件里的内容。
-      setEditableText(renderEditableText(applied.json));
-      const file = pickText(result, 'file', 'path') || `tmp/${outputFile}`;
+      setEditableText(renderEditableText(saved.json));
+      const file = pickText(saved.result, 'file', 'path') || `tmp/${outputFile}`;
       setSavedFile(file);
       setStatus(
         `${t('dataAdmin.phone.jsonSaved', '已保存')}: ${file}` +
@@ -849,66 +858,22 @@ export function PhonePage({
     }
   };
 
-  /** 清空文字要真的落盘：立刻把结果 JSON 里所有攫取文字清空并写到 openEDU/tmp。 */
+  /** 清空文字要真的清干净：直接删除 openEDU/tmp 里的结果 JSON，连旧记录一起抹掉。 */
   const clearText = async () => {
     if (busy || aiRunning) return;
     setBusy(true);
     setError('');
     try {
-      if (templatePath && !templateRaw) {
-        setError(t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板'));
-        return;
-      }
-      const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
-      const json = clearEditableText(contentJson, templatePath ? templateRaw : null, filenames);
       const outputFile = commitResultName();
-      const result = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json });
+      const result = await adminCall<unknown>(dataApi, 'phone', 'deleteJson', { file: outputFile });
       const file = pickText(result, 'file', 'path') || `tmp/${outputFile}`;
-      setContentJson(json);
+      setContentJson('');
       setEditableText('');
-      setSavedFile(file);
+      setSavedFile('');
       setLogText('');
-      setStatus(`${t('dataAdmin.phone.aiClearDone', '已清空文字')}: ${file}`);
+      setStatus(`${t('dataAdmin.phone.aiClearDone', '已清空文字并删除结果档')}: ${file}`);
     } catch (reason) {
       setError(`${t('dataAdmin.phone.saveFail', 'Save failed')}: ${errorMessage(reason)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /** 右栏贴的是外部（元宝等）识别结果时，以它为准建成/更新章节 JSON。 */
-  const applyExternal = async () => {
-    if (busy || aiRunning) return;
-    setBusy(true);
-    setError('');
-    try {
-      const outputFile = commitResultName();
-      const result = await adminCall<unknown>(dataApi, 'phone', 'readJson', { file: outputFile });
-      const json = pickText(result, 'json', 'content', 'text');
-      const filenames = sortedFiles.filter((file) => IMAGE_RE.test(file.name)).map((file) => file.name);
-      if (templatePath && !templateRaw) {
-        setError(t('dataAdmin.phone.templateNotReady', '模板内容还没载入，请稍候或重新选一次模板'));
-        return;
-      }
-      const applied = templatePath
-        ? applyTemplateText(json, templateRaw, editableText, filenames)
-        : { ...applyExternalText(json, editableText, filenames), unmatched: [] as string[] };
-      if (!applied.updated && !applied.added) {
-        setError(t('dataAdmin.phone.externalEmpty', '没有可解析的文字区块；请用 ### 图片名 分块，或只选一张图贴纯文字。'));
-        return;
-      }
-      const saved = await adminCall<unknown>(dataApi, 'phone', 'saveJson', { file: outputFile, json: applied.json });
-      setContentJson(applied.json);
-      setEditableText(renderEditableText(applied.json));
-      setSavedFile(pickText(saved, 'file', 'path') || `tmp/${outputFile}`);
-      const unmatched = applied.unmatched;
-      setStatus(
-        `${t('dataAdmin.phone.externalDone', '已写入章节')}: ${t('dataAdmin.phone.aiUpdated')} ${applied.updated}` +
-          ` · ${t('dataAdmin.phone.externalAdded', '新增章节')} ${applied.added}` +
-          (unmatched.length ? ` · ${t('dataAdmin.phone.aiUnmatched')}: ${unmatched.join(', ')}` : ''),
-      );
-    } catch (reason) {
-      setError(`${t('dataAdmin.phone.externalFailed', '写入失败')}: ${errorMessage(reason)}`);
     } finally {
       setBusy(false);
     }
@@ -1190,13 +1155,11 @@ export function PhonePage({
             <textarea style={{ ...textareaStyle, flex: 1, minHeight: 180, resize: 'none' }} value={editableText} onChange={(event) => setEditableText(event.target.value)} />
             <div style={toolbarStyle}>
               <StyledButton variant="primary" onClick={() => void saveJson()} disabled={busy || aiRunning}>{t('dataAdmin.phone.saveJson', '保存 JSON')}</StyledButton>
-              <StyledButton onClick={() => void applyExternal()} disabled={busy || aiRunning}>{t('dataAdmin.phone.externalApply', '用元宝文字生成 JSON')}</StyledButton>
               <StyledButton onClick={() => void runTranslation()} disabled={busy || aiRunning}>{t('dataAdmin.phone.translate', '產生英文翻譯')}</StyledButton>
               <StyledButton onClick={() => void loadResult()} disabled={aiRunning}>{t('dataAdmin.phone.aiReload')}</StyledButton>
               <StyledButton onClick={() => void clearText()} disabled={busy || aiRunning}>{t('dataAdmin.phone.aiClear')}</StyledButton>
               <StyledButton onClick={() => setZoomOpen(true)}>{t('dataAdmin.phone.zoomEdit', '放大编辑')}</StyledButton>
             </div>
-            <div style={mutedStyle}>{t('dataAdmin.phone.externalHint', '把元宝识别的文字按 ### 图片名（或 ### 1、### 2）贴在上面，点「用元宝文字生成 JSON」；中文进 zh、英文进 en，新章节自动编号 1.jpg…')}</div>
             <div style={mutedStyle}>{savedFile || ''}</div>
             {extractPreview && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

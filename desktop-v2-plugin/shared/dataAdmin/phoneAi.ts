@@ -1,7 +1,11 @@
 // 本机 Ollama vision 模型的批量图片文字攫取：只做数据逻辑，UI 状态留在 PhonePage。
 // 每张图完成后立即按课程内容 JSON 结构写盘，因此中断后可直接跳过已完成图片续跑。
 
+import { Converter } from 'opencc-js/cn2t';
 import { asRecord, asString } from './adminApi';
+
+/** 简体→繁体（台湾用词），与项目 web/desktop 使用的 OpenCC cn→tw 一致。 */
+const toTraditional = Converter({ from: 'cn', to: 'tw' });
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 export const AI_MODEL_KEY = 'openedu-phone-ai.model.v1';
@@ -587,7 +591,7 @@ function fillTemplateEntry(spec: TemplateBook, item: OcrItem): boolean {
     if (firstLine) {
       if (detectTextLanguage(firstLine) === 'zh') {
         if ('zh' in blueprintTitle) blueprintTitle.zh = firstLine;
-        if ('zh-TW' in blueprintTitle) blueprintTitle['zh-TW'] = firstLine;
+        if ('zh-TW' in blueprintTitle) blueprintTitle['zh-TW'] = toTraditional(firstLine);
       } else if ('en' in blueprintTitle) {
         blueprintTitle.en = firstLine;
       }
@@ -600,7 +604,7 @@ function fillTemplateEntry(spec: TemplateBook, item: OcrItem): boolean {
   const content = dict(title.content);
   if (detectTextLanguage(text) === 'zh') {
     content.zh = text;
-    if ('zh-TW' in content) content['zh-TW'] = text;
+    if ('zh-TW' in content) content['zh-TW'] = toTraditional(text);
   } else {
     content.en = text;
   }
@@ -735,57 +739,6 @@ function resolveFilename(key: string, filenames: string[]): string {
   return key;
 }
 
-/** 把外部（元宝等）识别的文字贴进右栏后落成课程 JSON：
- *  已有同名章节就改文字、不丢其它章节；新图片按一图一章追加并编号 imageLink。 */
-export function applyExternalText(
-  jsonText: string,
-  edited: string,
-  filenames: string[],
-): { json: string; updated: number; added: number } {
-  const blocks = parseTextBlocks(edited, filenames);
-  if (!blocks.length) return { json: jsonText, updated: 0, added: 0 };
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    /* 空文件或坏文件：按课程结构重建 */
-  }
-  const book = toBook(parsed);
-  const chapters = chapterList(book);
-  let updated = 0;
-  let added = 0;
-  blocks.forEach(({ key, text }) => {
-    const filename = resolveFilename(key, filenames);
-    const language = detectTextLanguage(text);
-    const content = { zh: language === 'zh' ? text : '', en: language === 'en' ? text : '' };
-    const hit = chapters.find((chapter) =>
-      (Array.isArray(chapter.content) ? chapter.content : []).some(
-        (item) => asString(dict(item).filename) === filename,
-      ),
-    );
-    if (hit) {
-      const items = Array.isArray(hit.content) ? hit.content : [];
-      const first = dict(items[0]);
-      const title = dict(first.title);
-      hit.content = [{
-        ...first,
-        filename,
-        title: { ...title, zh: asString(title.zh), en: asString(title.en) },
-        content,
-      }];
-      updated += 1;
-    } else {
-      chapters.push({
-        title: { zh: '', en: '', imageLink: `${chapters.length + 1}.jpg` },
-        content: [{ filename, title: { zh: '', en: '' }, content }],
-      });
-      added += 1;
-    }
-  });
-  book.chapters = chapters;
-  return { json: JSON.stringify(book, null, 2), updated, added };
-}
-
 type ItemRecord = Record<string, unknown>;
 
 interface ItemEntry {
@@ -864,9 +817,9 @@ function setItemText(item: ItemRecord, text: string): void {
   } else {
     const content = asRecord(item.content);
     content[field] = text;
-    // 模板的中文攫取文字同时写 zh 与 zh-TW，右栏编辑时也保持两份一致。
+    // 模板的中文攫取文字同时写 zh 与繁体 zh-TW，右栏编辑时也保持一致。
     if (field === 'zh' && 'zh-TW' in content && detectTextLanguage(text) === 'zh') {
-      content['zh-TW'] = text;
+      content['zh-TW'] = toTraditional(text);
     }
   }
 }
@@ -907,14 +860,27 @@ export function renderEditableText(jsonText: string): string {
     .join('\n\n');
 }
 
-/** 清空文字用：把结果 JSON 里所有已攫取文字清空，保留结构与图片对应关系。 */
-export function clearEditableText(
-  jsonText: string,
-  templateText: string | null,
-  filenames: string[],
-): string {
-  if (templateText) return applyTemplateText(jsonText, templateText, '', filenames, true).json;
-  return applyEditableText(jsonText, '', true).json;
+/** 落盘兜底：凡同层同时有 zh 与 zh-TW 的对象，都用简体 zh 生成真正的繁体 zh-TW。 */
+export function normalizeTraditional(jsonText: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return jsonText;
+  }
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const row = node as Dict;
+    const zh = asString(row.zh);
+    if (zh && 'zh-TW' in row) row['zh-TW'] = toTraditional(zh);
+    Object.values(row).forEach(walk);
+  };
+  walk(parsed);
+  return JSON.stringify(parsed, null, 2);
 }
 
 /** 把用户改过的文字写回新结构的 content 或旧结构的 content.zh，其余字段保持不变。 */

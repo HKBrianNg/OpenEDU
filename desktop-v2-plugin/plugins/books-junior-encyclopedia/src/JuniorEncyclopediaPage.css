@@ -126,6 +126,13 @@
   background: #b91c1c;
   border-color: #b91c1c;
 }
+.je-state--notice {
+  margin-top: 10px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 17px;
+}
 
 .je-grid {
   display: grid;
@@ -257,7 +264,8 @@
   margin-top: auto;
 }
 .je-btn--speak,
-.je-btn--enter {
+.je-btn--enter,
+.je-btn--download {
   color: #0f766e;
   background: #f0fdfa;
   border-color: #99f6e4;
@@ -265,8 +273,17 @@
   padding: 10px 16px;
 }
 .je-btn--speak:hover:not(:disabled),
-.je-btn--enter:hover:not(:disabled) {
+.je-btn--enter:hover:not(:disabled),
+.je-btn--download:hover:not(:disabled) {
   background: #ccfbf1;
+}
+.je-btn--download {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.je-btn--download:hover:not(:disabled) {
+  background: #dbeafe;
 }
 .je-card__media {
   flex: 0 0 360px;

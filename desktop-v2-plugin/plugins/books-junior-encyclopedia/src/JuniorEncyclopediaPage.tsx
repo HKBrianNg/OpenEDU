@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { ContentApi, PluginLocale, PluginTranslate } from '../../../shared/pluginTypes';
 import {
   audioSlug,
+  audioUrl,
   cacheBust,
   displayText,
   imageCandidates,
@@ -17,6 +18,15 @@ import {
   type ReadStep,
   type TopicNode,
 } from './data';
+import {
+  AUDIO_SPEECH_LANG,
+  audioLangText,
+  buildSectionHtml,
+  fetchAsDataUrl,
+  type AudioClip,
+  type AudioLang,
+  type AudioSet,
+} from './exportHtml';
 import './JuniorEncyclopediaPage.css';
 
 interface Props {
@@ -72,6 +82,35 @@ interface ReadingMark {
 }
 
 const READ_LANGS: ReadLang[] = ['zh', 'yue', 'en'];
+
+/** 为导出 HTML 收集一个节点的普通话/粤语/英文 mp3（标题与正文），缺失时留空由浏览器朗读兜底。 */
+async function collectAudioSet(contentApi: ContentApi, node: TopicNode): Promise<AudioSet> {
+  const slug = audioSlug(node);
+  const build = async (lang: AudioLang): Promise<AudioClip[]> => {
+    const speechLang = AUDIO_SPEECH_LANG[lang];
+    const parts: Array<{ part: 'title' | 'content'; text: string }> = [
+      { part: 'title', text: audioLangText(node.title, lang) },
+      { part: 'content', text: audioLangText(node.text, lang) },
+    ];
+    return Promise.all(
+      parts
+        .filter(({ text }) => text)
+        .map(async ({ part, text }): Promise<AudioClip> => {
+          let src = '';
+          if (slug) {
+            try {
+              src = await fetchAsDataUrl(audioUrl(contentApi, slug, part, lang));
+            } catch {
+              // 音频缺失：导出页内用浏览器 TTS 朗读 text
+            }
+          }
+          return { src, text, lang: speechLang };
+        }),
+    );
+  };
+  const [zh, yue, en] = await Promise.all([build('zh'), build('yue'), build('en')]);
+  return { zh, yue, en };
+}
 
 /** 把文字切成句子 span，正在读的那一句加高亮；其它字段原样保留。 */
 function renderSentences(text: string, id: string, field: ReadField, reading: ReadingMark | null): ReactNode[] {
@@ -144,6 +183,8 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
   /** 已展开的卡片 id；各层默认全部收起，只显示标题、隐藏正文 */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState('');
+  const [notice, setNotice] = useState('');
   const [speaking, setSpeaking] = useState('');
   const [reading, setReading] = useState<ReadingMark | null>(null);
   const rootRef = useRef<BookRoot | null>(null);
@@ -287,6 +328,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
       bustRef.current = bust;
       setStatus('loading');
       setError('');
+      setNotice('');
       setLevels([]);
       setExpanded(new Set());
       setBusy(false);
@@ -350,6 +392,61 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
     },
     [busy, contentApi, locale, seen],
   );
+
+  /** 导出第二层某个 section 的自包含 HTML（含该节所有条目的中繁英正文与内嵌图片）。 */
+  const downloadSection = async (node: TopicNode) => {
+    const key = node.section;
+    if (!key || exporting || busy) return;
+    setExporting(key);
+    setError('');
+    setNotice('');
+    try {
+      const page = await loadChildren(contentApi, node, seen, undefined, bustRef.current);
+      const images: Record<string, string> = {};
+      const names = [...new Set(page.nodes.map((item) => item.image).filter(Boolean))];
+      await Promise.all(
+        names.map(async (name) => {
+          for (const url of imageCandidates(contentApi, name)) {
+            try {
+              images[name] = await fetchAsDataUrl(url);
+              return;
+            } catch {
+              // 试下一个候选路径
+            }
+          }
+        }),
+      );
+      const [sectionAudio, itemAudio] = await Promise.all([
+        collectAudioSet(contentApi, node),
+        Promise.all(page.nodes.map((item) => collectAudioSet(contentApi, item))),
+      ]);
+      const html = buildSectionHtml({
+        title: node.title,
+        intro: node.text,
+        items: page.nodes,
+        images,
+        sectionAudio,
+        itemAudio,
+      });
+      const base = (pickLocalized(node.title, locale).text || key.replace(/\.json$/i, ''))
+        .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+        .trim() || 'section';
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${base}.html`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(`${t('je.downloadDone')}: ${base}.html · ${page.nodes.length}`);
+    } catch (reason) {
+      setError(`${t('je.downloadFailed')}: ${reason instanceof Error ? reason.message : String(reason)}`);
+    } finally {
+      setExporting('');
+    }
+  };
 
   const toggleFold = useCallback((key: string) => {
     setExpanded((current) => {
@@ -431,6 +528,7 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
       )}
 
       {error && <div className="je-state je-state--error">{error}</div>}
+      {notice && <div className="je-state je-state--notice">{notice}</div>}
       {busy && <div className="je-state">{t('je.loading')}</div>}
 
       {current.nodes.length === 0 && !busy ? (
@@ -497,6 +595,16 @@ export function JuniorEncyclopediaPage({ contentApi, t, locale }: Props) {
                       >
                         {t('je.enter')} →
                       </button>
+                      {levels.length === 2 && (
+                        <button
+                          type="button"
+                          className="je-btn je-btn--download"
+                          disabled={busy || exporting === node.section}
+                          onClick={() => void downloadSection(node)}
+                        >
+                          {exporting === node.section ? t('je.downloading') : t('je.downloadHtml')}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

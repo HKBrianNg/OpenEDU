@@ -1584,6 +1584,35 @@ function voiceAudioRoot(project, projectDir) {
 function voiceMetaFile(audioRoot, stem, flat) {
   return flat ? join(audioRoot, `${stem}.audio.json`) : join(audioRoot, stem, `${stem}.audio.json`);
 }
+function voiceFileReady(file) {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+function voiceAudioFiles(root, stem, flat) {
+  const dir = flat ? root : join(root, stem);
+  try {
+    return readdirSync(dir).filter((name) => name.toLowerCase().endsWith(".mp3") && voiceFileReady(join(dir, name))).sort();
+  } catch {
+    return [];
+  }
+}
+function voiceSetMeta(meta, deep, index, key, fileName, value) {
+  if (deep) {
+    const slugs = obj(meta.slugs);
+    slugs[fileName] = value;
+    meta.slugs = slugs;
+    return;
+  }
+  const entries = obj(meta.entries);
+  const byIndex = obj(entries[String(index)]);
+  byIndex[key] = value;
+  entries[String(index)] = byIndex;
+  meta.entries = entries;
+}
 function voiceContentFile(project, projectDir, link) {
   if (voiceIsBooksProject(project)) return findBookContent(projectDir, link).file;
   const candidates = [join(projectDir, "content", link), join(projectDir, link)];
@@ -1610,8 +1639,9 @@ function voiceBookSections(contentFile) {
       for (const value of arr(page[key])) {
         const row = obj(value);
         const child = String(pick(row, ["section"]) ?? "");
-        const label = root ? String(pick(obj(row.title), ["zh"]) ?? pick(row, ["name"]) ?? "") : chapter;
-        if (child) visit(child, depth + 1, label, false);
+        const titleZh = String(pick(obj(row.title), ["zh"]) ?? pick(row, ["name"]) ?? "");
+        const nextChapter = titleZh ? chapter ? `${chapter} / ${titleZh}` : titleZh : chapter;
+        if (child) visit(child, depth + 1, nextChapter, false);
       }
     }
   };
@@ -1723,6 +1753,7 @@ async function handleVoice(action, params, ctx) {
         data,
         content: readJson(contentFile, []),
         audio: readJson(metaFile, {}),
+        audioFiles: voiceAudioFiles(root, stem, flat),
         chapters: arr(data.chapters),
         stem,
         chapter: link,
@@ -1773,10 +1804,8 @@ async function handleVoice(action, params, ctx) {
           const fileName = `${finalSlug}_${lang}.mp3`;
           const target = flat ? join(root, fileName) : join(root, stem, fileName);
           const key = `${lang}${partSuffix}_normal`;
-          const entriesMeta = obj(meta.entries);
-          const byIndex = obj(entriesMeta[String(index)]);
-          const previous = obj(byIndex[key]);
-          if (!force && existsSync(target) && previous.ok === true) {
+          const deep = bool(item, ["deep"]);
+          if (!force && voiceFileReady(target)) {
             skipped += 1;
             continue;
           }
@@ -1804,20 +1833,16 @@ async function handleVoice(action, params, ctx) {
           if (buffer !== null) {
             mkdirSync(dirname(target), { recursive: true });
             writeFileSync(target, buffer);
-            byIndex[key] = {
+            voiceSetMeta(meta, deep, index, key, fileName, {
               ok: true,
               voice,
               rate: TTS_RATE,
               generated_at: (/* @__PURE__ */ new Date()).toISOString()
-            };
-            entriesMeta[String(index)] = byIndex;
-            meta.entries = entriesMeta;
+            });
             generated += 1;
           } else {
             const message = String((lastError == null ? void 0 : lastError.message) ?? lastError ?? "unknown");
-            byIndex[key] = { ok: false, error: message.slice(0, 200) };
-            entriesMeta[String(index)] = byIndex;
-            meta.entries = entriesMeta;
+            voiceSetMeta(meta, deep, index, key, fileName, { ok: false, error: message.slice(0, 200) });
             failures.push(`${fileName}: ${message.slice(0, 120)}`);
           }
           writeJson(metaFile, meta);

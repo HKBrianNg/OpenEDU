@@ -112,6 +112,7 @@ export interface VoiceEntry {
   zhOk: boolean;
   enOk: boolean;
   yueOk: boolean;
+  deep?: boolean;
 }
 
 export interface VoiceChapter {
@@ -140,6 +141,7 @@ export interface VoiceTask {
   genZh: boolean;
   genEn: boolean;
   genYue: boolean;
+  deep?: boolean;
 }
 
 export interface PhoneFileEntry {

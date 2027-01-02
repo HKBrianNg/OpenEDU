@@ -1323,6 +1323,42 @@ function voiceMetaFile(audioRoot: string, stem: string, flat: boolean): string {
     : join(audioRoot, stem, `${stem}.audio.json`);
 }
 
+function voiceFileReady(file: string): boolean {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** 真实存在的非空 mp3 文件名；深层条目的状态必须按文件判断，不能依赖旧 audio.json 的 index 行序。 */
+function voiceAudioFiles(root: string, stem: string, flat: boolean): string[] {
+  const dir = flat ? root : join(root, stem);
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.toLowerCase().endsWith('.mp3') && voiceFileReady(join(dir, name)))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** 深层条目按 mp3 文件名记录元数据，避免与旧 entries[index] 行序冲突。 */
+function voiceSetMeta(meta: Dict, deep: boolean, index: number, key: string, fileName: string, value: Dict): void {
+  if (deep) {
+    const slugs = obj(meta.slugs);
+    slugs[fileName] = value;
+    meta.slugs = slugs;
+    return;
+  }
+  const entries = obj(meta.entries);
+  const byIndex = obj(entries[String(index)]);
+  byIndex[key] = value;
+  entries[String(index)] = byIndex;
+  meta.entries = entries;
+}
+
 function voiceContentFile(project: string, projectDir: string, link: string): string {
   if (voiceIsBooksProject(project)) return findBookContent(projectDir, link).file;
   const candidates = [join(projectDir, 'content', link), join(projectDir, link)];
@@ -1352,8 +1388,10 @@ function voiceBookSections(contentFile: string): Array<{ path: string; chapter: 
       for (const value of arr(page[key])) {
         const row = obj(value);
         const child = String(pick(row, ['section']) ?? '');
-        const label = root ? String(pick(obj(row.title), ['zh']) ?? pick(row, ['name']) ?? '') : chapter;
-        if (child) visit(child, depth + 1, label, false);
+        const titleZh = String(pick(obj(row.title), ['zh']) ?? pick(row, ['name']) ?? '');
+        // 逐层累加标题，让章节筛选能见到「第一章 / 你的外表」这一中间层。
+        const nextChapter = titleZh ? (chapter ? `${chapter} / ${titleZh}` : titleZh) : chapter;
+        if (child) visit(child, depth + 1, nextChapter, false);
       }
     }
   };
@@ -1486,6 +1524,7 @@ async function handleVoice(
         data,
         content: readJson<unknown>(contentFile, []),
         audio: readJson<Dict>(metaFile, {}),
+        audioFiles: voiceAudioFiles(root, stem, flat),
         chapters: arr(data.chapters),
         stem,
         chapter: link,
@@ -1545,10 +1584,8 @@ async function handleVoice(
           const fileName = `${finalSlug}_${lang}.mp3`;
           const target = flat ? join(root, fileName) : join(root, stem, fileName);
           const key = `${lang}${partSuffix}_normal`;
-          const entriesMeta = obj(meta.entries);
-          const byIndex = obj(entriesMeta[String(index)]);
-          const previous = obj(byIndex[key]);
-          if (!force && existsSync(target) && previous.ok === true) {
+          const deep = bool(item, ['deep']);
+          if (!force && voiceFileReady(target)) {
             skipped += 1;
             continue;
           }
@@ -1577,20 +1614,16 @@ async function handleVoice(
           if (buffer !== null) {
             mkdirSync(dirname(target), { recursive: true });
             writeFileSync(target, buffer);
-            byIndex[key] = {
+            voiceSetMeta(meta, deep, index, key, fileName, {
               ok: true,
               voice,
               rate: TTS_RATE,
               generated_at: new Date().toISOString(),
-            };
-            entriesMeta[String(index)] = byIndex;
-            meta.entries = entriesMeta;
+            });
             generated += 1;
           } else {
             const message = String((lastError as Error)?.message ?? lastError ?? 'unknown');
-            byIndex[key] = { ok: false, error: message.slice(0, 200) };
-            entriesMeta[String(index)] = byIndex;
-            meta.entries = entriesMeta;
+            voiceSetMeta(meta, deep, index, key, fileName, { ok: false, error: message.slice(0, 200) });
             failures.push(`${fileName}: ${message.slice(0, 120)}`);
           }
           // 逐条落盘元数据：即使后面某条失败或用户中断，已完成条目的状态也不丢。

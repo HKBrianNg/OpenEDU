@@ -72,7 +72,22 @@ function slugify(value: string): string {
   return value.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-function voiceState(audio: Record<string, unknown>, index: number, part: VoiceEntry['part']) {
+/** 状态优先按音频目录里真实存在的 mp3 判断：旧 audio.json 的 index 行序与深层条目不对齐。 */
+function voiceState(
+  audioFiles: Set<string>,
+  audio: Record<string, unknown>,
+  index: number,
+  part: VoiceEntry['part'],
+  slug: string,
+) {
+  if (audioFiles.size > 0) {
+    const fullSlug = part === 'content' ? `${slug}_content` : slug;
+    return {
+      zhOk: audioFiles.has(`${fullSlug}_zh.mp3`),
+      enOk: audioFiles.has(`${fullSlug}_en.mp3`),
+      yueOk: audioFiles.has(`${fullSlug}_yue.mp3`),
+    };
+  }
   const entries = asRecord(audio.entries);
   const byIndex = asRecord(entries[String(index)]);
   const read = (lang: VoiceLang) => {
@@ -93,6 +108,7 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
   const payload = asRecord(result);
   const stem = asString(payload.stem);
   const audio = asRecord(payload.audio);
+  const audioFiles = new Set(asArray(payload.audioFiles).map((value) => asString(value)).filter(Boolean));
   const content = payload.content;
   const entries: VoiceEntry[] = [];
   const usedSlugs = new Map<string, Set<string>>();
@@ -118,8 +134,8 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
     }
   };
   /** 同一条目的标题与正文共用一个 slug，正文行只加 _content 后缀。 */
-  const push = (index: number, part: VoiceEntry['part'], zh: string, en: string, name: string, slug: string) => {
-    const state = voiceState(audio, index, part);
+  const push = (index: number, part: VoiceEntry['part'], zh: string, en: string, name: string, slug: string, deep = false) => {
+    const state = voiceState(audioFiles, audio, index, part, slug);
     entries.push({
       id: `${stem}_${index}${part === 'content' ? '_content' : ''}`,
       stem,
@@ -130,6 +146,7 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
       zh,
       en,
       ...state,
+      ...(deep ? { deep: true } : {}),
     });
   };
   const pushItem = (item: unknown, index: number, name = chapterName) => {
@@ -190,8 +207,8 @@ function buildVoiceEntries(result: unknown, project: string, chapterName: string
       // 没有英文标题就没有对应 mp3（插件 audioSlug 为空只走 TTS 兜底），不必列条目。
       if (!titleEn || (!titleZh && !bodyZh && !bodyEn)) return;
       const slug = entrySlug(titleZh, titleEn, index, `${stem}|${name}`);
-      if (titleZh || titleEn) push(index, 'title', titleZh, titleEn, name, slug);
-      if (bodyZh || bodyEn) push(index, 'content', bodyZh, bodyEn, name, slug);
+      if (titleZh || titleEn) push(index, 'title', titleZh, titleEn, name, slug, true);
+      if (bodyZh || bodyEn) push(index, 'content', bodyZh, bodyEn, name, slug, true);
       index += 1;
     });
   });
@@ -443,6 +460,7 @@ export function VoicePage({ dataApi, t }: AdminPageProps) {
         genZh: lang === 'zh',
         genEn: lang === 'en',
         genYue: lang === 'yue',
+        deep: entry.deep,
       })),
     })).filter((group) => group.tasks.length > 0);
     const total = groups.reduce((sum, group) => sum + group.tasks.length, 0);
